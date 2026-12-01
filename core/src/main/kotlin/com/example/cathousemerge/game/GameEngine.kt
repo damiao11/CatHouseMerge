@@ -46,6 +46,20 @@ class GameEngine(val content: GameContent) {
     fun canAdvance(state: GameState): Boolean =
         state.day in state.builtDays && content.ordersForDay(state.day).all { it.id in state.delivered }
 
+    /**
+     * Mirrors the acceptance rules of [move] without changing the state, so the UI can keep the
+     * selection on the source cell when a drop is going to be rejected.
+     */
+    fun canMove(state: GameState, from: Int, to: Int): Boolean {
+        if (from !in state.board.indices || to !in state.board.indices || from == to) return false
+        val source = state.board[from] ?: return false
+        val destination = state.board[to] ?: return true
+        if (source.chain != destination.chain || source.kind != destination.kind || source.level != destination.level) return false
+        if (source.kind == PieceKind.GENERATOR && source.level >= generatorCap(state.day)) return false
+        if (source.kind == PieceKind.ITEM && "${source.chain}_${source.level + 1}" !in content.itemById) return false
+        return true
+    }
+
     fun reduce(
         state: GameState,
         action: GameAction,

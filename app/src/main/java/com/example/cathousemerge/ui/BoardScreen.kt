@@ -1,7 +1,11 @@
 package com.example.cathousemerge.ui
 
 import android.os.SystemClock
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -13,6 +17,7 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -51,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.example.cathousemerge.R
 import com.example.cathousemerge.game.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
@@ -70,6 +76,8 @@ internal fun BoardScreen(
     var generatorTaps by remember { mutableStateOf(emptyMap<Long, Long>()) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showInfo by remember { mutableStateOf(false) }
+    var newToolRect by remember { mutableStateOf(Rect.Zero) }
+    var sellConfirm by remember(state.day) { mutableStateOf(false) }
     LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
     LaunchedEffect(state.board, state.tutorialDone) {
         if (!state.tutorialDone && state.board.any { it?.kind == PieceKind.ITEM && it.level > 1 }) onAction(GameAction.TutorialComplete)
@@ -108,25 +116,49 @@ internal fun BoardScreen(
                         Row(Modifier.heightIn(min = 54.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Outlined.CheckCircle, null, Modifier.size(20.dp), tint = Leaf)
                             Text("今日订单已完成", Modifier.weight(1f), fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, color = Leaf, maxLines = 2)
-                            if (engine.canAdvance(state)) {
-                                TextButton({ onNavigate("summary") }, Modifier.testTag("summary_open")) { Text(if (state.day == 24) "看看新家" else "结束这一天", fontSize = 12.sp, color = Leaf) }
+                            // One slot, two mutually exclusive next steps: repair first, otherwise end the day.
+                            if (state.day !in state.builtDays) {
+                                GamePrimaryButton("去修缮", { onNavigate("build") }, Modifier.testTag("go_build"), done = true)
+                            } else if (engine.canAdvance(state)) {
+                                GamePrimaryButton(if (state.day == 24) "看看新家" else "结束这一天", { onNavigate("summary") }, Modifier.testTag("summary_open"), done = true)
                             } else Text("${content.ordersForDay(state.day).size}/${content.ordersForDay(state.day).size}", fontSize = 12.sp, color = Leaf)
                         }
                     }
                 } else {
-                    LazyRow(Modifier.fillMaxSize().testTag("orders"), contentPadding = PaddingValues(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (state.bubble.isNotEmpty()) item(key = "tools") { NewToolCard(state.bubble, boardRect, onAction) { dragPreview.value = it } }
-                        if (engine.canAdvance(state)) item(key = "advance") {
-                            GamePanel(Modifier.width(156.dp).height(104.dp).testTag("summary_open").clickable { onNavigate("summary") }, color = DemandSatisfied) {
-                                Column(Modifier.align(Alignment.Center).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(Icons.Outlined.CheckCircle, null, Modifier.size(24.dp), tint = Leaf)
-                                    Text(if (state.day == 24) "看看新家" else "结束这一天", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Leaf)
-                                    Text("工具可以稍后再领", fontSize = 10.sp, color = Muted)
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        // The card keeps the 06 widths as a ceiling and shrinks so a 24dp peek always stays free.
+                        // The scroll hint lives in that peek, so it can never sit on the deliver button.
+                        val spec = if (fontScale > 1.2f) 296.dp else 272.dp
+                        val toolW = if (state.bubble.isNotEmpty()) 48.dp else 0.dp
+                        val gap = 10.dp
+                        val peek = 24.dp
+                        val avail = (maxWidth - (if (toolW > 0.dp) toolW + gap else 0.dp) - peek).coerceAtLeast(0.dp)
+                        val cardW = minOf(spec, avail).coerceAtLeast(ORDER_CARD_MIN_WIDTH)
+                        val listState = rememberLazyListState()
+                        val scope = rememberCoroutineScope()
+                        val canScrollForward by remember { derivedStateOf { listState.canScrollForward } }
+                        val lastIndex = ((if (state.bubble.isNotEmpty()) 1 else 0) + (if (engine.canAdvance(state)) 1 else 0) + activeOrders.size - 1).coerceAtLeast(0)
+                        LazyRow(Modifier.fillMaxSize().testTag("orders"), state = listState, contentPadding = PaddingValues(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            if (state.bubble.isNotEmpty()) item(key = "tools") { NewToolCard(state.bubble, boardRect, { newToolRect = it }, onAction) { dragPreview.value = it } }
+                            if (engine.canAdvance(state)) item(key = "advance") {
+                                GamePanel(Modifier.width(156.dp).height(104.dp).testTag("summary_open").clickable { onNavigate("summary") }, color = DemandSatisfied) {
+                                    Column(Modifier.align(Alignment.Center).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Icon(Icons.Outlined.CheckCircle, null, Modifier.size(24.dp), tint = Leaf)
+                                        Text(if (state.day == 24) "看看新家" else "结束这一天", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Leaf)
+                                        Text("工具可以稍后再领", fontSize = 10.sp, color = Muted)
+                                    }
                                 }
                             }
+                            items(activeOrders, key = OrderDef::id) { order ->
+                                OrderCard(content, state, order, engine.orderProgress(state, order), engine.isOrderReady(state, order), { onAction(GameAction.Deliver(order.id)) }, cardWidth = cardW)
+                            }
                         }
-                        items(activeOrders, key = OrderDef::id) { order ->
-                            OrderCard(content, state, order, engine.orderProgress(state, order), engine.isOrderReady(state, order)) { onAction(GameAction.Deliver(order.id)) }
+                        // The hint sits in the vertical middle so it never covers the deliver button or the reward.
+                        if (canScrollForward) {
+                            GamePanel(Modifier.align(Alignment.CenterEnd).size(28.dp).testTag("orders_scroll_hint")
+                                .clickable { scope.launch { listState.animateScrollToItem((listState.firstVisibleItemIndex + 1).coerceAtMost(lastIndex)) } }, radius = 14.dp) {
+                                Icon(Icons.Outlined.ChevronRight, "更多订单", Modifier.align(Alignment.Center).size(18.dp), tint = DarkWood)
+                            }
                         }
                     }
                 }
@@ -143,14 +175,22 @@ internal fun BoardScreen(
                     if (warehouseRect.contains(rootPosition)) {
                         onAction(GameAction.Store(from))
                         selected = if (state.day >= 4 && state.warehouse.size < state.warehouseCapacity) null else from
-                    } else if (to != null && from != to) { onAction(GameAction.Move(from, to)); selected = to }
+                    } else if (to != null && from != to) {
+                        onAction(GameAction.Move(from, to))
+                        // Keep the frame on the source when the engine is going to reject the drop.
+                        selected = if (engine.canMove(state, from, to)) to else from
+                    }
                 })
             Row(Modifier.fillMaxWidth().height(footerHeight).testTag("board_footer"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FooterEntrance(Icons.Outlined.Home, "修缮", Modifier.width(48.dp).fillMaxHeight().testTag("build_open")) { onNavigate(if (state.completed) "summary" else "build") }
+                val canBuild = !state.completed && state.day !in state.builtDays && state.coins >= content.day(state.day).build.cost
+                FooterEntrance(Icons.Outlined.Home, "修缮", Modifier.width(48.dp).fillMaxHeight().testTag("build_open"),
+                    badge = canBuild, reducedMotion = settings.reducedMotion, stateDescription = if (canBuild) "可以修缮" else null) { onNavigate(if (state.completed) "summary" else "build") }
                 BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().testTag("board_action_slot")) {
-                    val infoTitleWidth = (maxWidth - if (piece?.kind == PieceKind.ITEM) 54.dp else 0.dp).coerceAtLeast(0.dp)
+                    // Selling unlocks on day 2; only then does the column reserve its 54dp.
+                    val sellVisible = state.day >= 2 && piece?.kind == PieceKind.ITEM
+                    val infoTitleWidth = (maxWidth - if (sellVisible) 54.dp else 0.dp).coerceAtLeast(0.dp)
                     GamePanel(Modifier.fillMaxSize().testTag("item_info")) {
-                        if (piece != null) Text(itemDescription(piece, content), Modifier.fillMaxSize().padding(start = 9.dp, end = if (piece.kind == PieceKind.ITEM) 55.dp else 9.dp, top = 33.dp, bottom = 7.dp),
+                        if (piece != null) Text(itemDescription(piece, content), Modifier.fillMaxSize().padding(start = 9.dp, end = if (sellVisible) 55.dp else 9.dp, top = 33.dp, bottom = 7.dp),
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 20.sp), color = Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     if (piece != null) {
@@ -163,11 +203,15 @@ internal fun BoardScreen(
                             Text(headingText, Modifier.weight(1f, fill = false), fontSize = headingSize.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Icon(Icons.Outlined.Info, "物品说明", Modifier.padding(start = 3.dp).size(20.dp).background(Color(0xFF66BADD), RoundedCornerShape(4.dp)).clickable { showInfo = true }, tint = CardPaper)
                         }
-                        if (piece.kind == PieceKind.ITEM) {
+                        if (sellVisible && piece != null) {
                             val price = (content.itemById[piece.itemId]?.value?.div(2) ?: 1).coerceAtLeast(1)
                             Column(Modifier.align(Alignment.CenterEnd).padding(end = 5.dp).width(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("出售", Modifier.testTag("sell_label"), fontSize = 10.sp, lineHeight = 14.sp, color = Muted, fontWeight = FontWeight.Bold)
-                                Box(Modifier.size(48.dp).testTag("sell_selected").clickable { selected?.let { onAction(GameAction.Sell(it)) }; selected = null }, contentAlignment = Alignment.Center) {
+                                Box(Modifier.size(48.dp).testTag("sell_selected").clickable {
+                                    // Order materials ask once before they leave the board; everything else sells straight away.
+                                    if (piece.itemId in demands) sellConfirm = true
+                                    else { selected?.let { onAction(GameAction.Sell(it)) }; selected = null }
+                                }, contentAlignment = Alignment.Center) {
                                     GamePanel(Modifier.size(42.dp), ReadyGreen, 11.dp) {
                                         GameCoinIcon(Modifier.align(Alignment.TopStart).padding(2.dp), size = 24.dp)
                                         Text(price.toString(), Modifier.align(Alignment.BottomEnd).padding(end = 3.dp), fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, color = Ink)
@@ -181,19 +225,59 @@ internal fun BoardScreen(
                     subtitle = if (state.day < 4) "第4天开放" else "${state.warehouse.size}/${state.warehouseCapacity}", locked = state.day < 4) { onNavigate("warehouse") }
             }
         }
+        if (!state.tutorialDone && state.day == 1) {
+            tutorialGuide(state)?.let { guide -> TutorialOverlay(guide, boardRect, newToolRect, screenOrigin, settings.reducedMotion) }
+        }
         DragPreviewOverlay(dragPreview, screenOrigin)
-        if (showInfo && piece != null) AlertDialog(onDismissRequest = { showInfo = false }, title = { Text("${pieceName(piece, content)} ${piece.level}级") },
-            text = { Text(itemDescription(piece, content) + "\n\n同种同级物品可合成。仓库开放后，将物品拖到右下角仓库入口存放；订单只认棋盘上的物品。") }, confirmButton = { TextButton({ showInfo = false }) { Text("知道了") } })
+        if (sellConfirm && piece?.kind == PieceKind.ITEM) {
+            val price = (content.itemById[piece.itemId]?.value?.div(2) ?: 1).coerceAtLeast(1)
+            GameDialog(
+                onDismissRequest = { sellConfirm = false },
+                title = "正被订单需要",
+                content = { Text("${pieceName(piece, content)} ${piece.level}级正被订单需要，确定卖出吗？", style = MaterialTheme.typography.bodyMedium, color = Ink) },
+                confirm = {
+                    GamePrimaryButton("卖出 · ${price}金币", {
+                        selected?.let { onAction(GameAction.Sell(it)) }
+                        selected = null
+                        sellConfirm = false
+                    }, Modifier.fillMaxWidth().testTag("confirm_sell"))
+                },
+                dismiss = { GameSecondaryButton("留着", { sellConfirm = false }, Modifier.fillMaxWidth()) },
+            )
+        }
+        if (showInfo && piece != null) GameDialog(
+            onDismissRequest = { showInfo = false },
+            title = "${pieceName(piece, content)} ${piece.level}级",
+            content = {
+                Text(itemDescription(piece, content), style = MaterialTheme.typography.bodyMedium, color = Ink)
+                Text("同种同级物品可合成。仓库开放后，将物品拖到右下角仓库入口存放；订单只认棋盘上的物品。",
+                    style = MaterialTheme.typography.bodySmall, color = Muted)
+            },
+            confirm = { GamePrimaryButton("知道了", { showInfo = false }, Modifier.fillMaxWidth()) },
+        )
     }
 }
 
 @Composable
-private fun FooterEntrance(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier, subtitle: String? = null, locked: Boolean = false, onClick: () -> Unit) {
-    GamePanel(modifier.clickable(onClick = onClick)) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 1.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Box { Icon(icon, null, Modifier.size(23.dp), tint = Ink); if (locked) Icon(Icons.Outlined.Lock, null, Modifier.align(Alignment.TopEnd).size(11.dp).background(Wood, CircleShape), tint = DarkWood) }
-            Text(label, fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = Ink)
-            subtitle?.let { Text(it, fontSize = 8.sp, lineHeight = 11.sp, color = Muted, maxLines = 2) }
+private fun FooterEntrance(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier, subtitle: String? = null, locked: Boolean = false,
+                           badge: Boolean = false, reducedMotion: Boolean = false, stateDescription: String? = null, onClick: () -> Unit) {
+    GamePanel(modifier.clickable(onClick = onClick).semantics { if (stateDescription != null) this.stateDescription = stateDescription }) {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 1.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Box { Icon(icon, null, Modifier.size(23.dp), tint = Ink); if (locked) Icon(Icons.Outlined.Lock, null, Modifier.align(Alignment.TopEnd).size(11.dp).background(Wood, CircleShape), tint = DarkWood) }
+                Text(label, fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = Ink)
+                subtitle?.let { Text(it, fontSize = 8.sp, lineHeight = 11.sp, color = Muted, maxLines = 2) }
+            }
+            if (badge) {
+                // A 10dp reminder dot in the corner; the pulse is skipped when motion is reduced.
+                val pulse = if (reducedMotion) null else rememberInfiniteTransition(label = "buildBadge")
+                    .animateFloat(0.82f, 1.15f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "buildBadgePulse")
+                Box(Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp).size(10.dp).graphicsLayer {
+                    val scale = pulse?.value ?: 1f
+                    scaleX = scale
+                    scaleY = scale
+                }.background(SelectionYellow, CircleShape).border(1.dp, DarkWood, CircleShape).testTag("build_badge"))
+            }
         }
     }
 }
@@ -229,55 +313,54 @@ private fun BoardCoins(coins: Int, modifier: Modifier) {
 }
 
 @Composable
-private fun NewToolCard(bubble: List<Piece>, boardRect: Rect, onAction: (GameAction) -> Unit, onDragPreview: (DragPreview?) -> Unit) {
+private fun NewToolCard(bubble: List<Piece>, boardRect: Rect, onBounds: (Rect) -> Unit, onAction: (GameAction) -> Unit, onDragPreview: (DragPreview?) -> Unit) {
+    val tool = bubble.firstOrNull() ?: return
     val latestBoardRect by rememberUpdatedState(boardRect)
     val latestAction by rememberUpdatedState(onAction)
     val latestPreview by rememberUpdatedState(onDragPreview)
-    GamePanel(Modifier.width(180.dp).height(104.dp).testTag("new_tools"), color = CardPaper) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text("新工具 · 点取或拖入", style = MaterialTheme.typography.labelMedium, color = DarkWood, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                bubble.take(2).forEach { piece ->
-                    var origin by remember(piece.uid) { mutableStateOf(Offset.Zero) }
-                    var pickedUp by remember(piece.uid) { mutableStateOf(false) }
-                    Box(Modifier.size(52.dp).testTag("bubble_${piece.uid}").onGloballyPositioned { origin = it.boundsInRoot().topLeft }.pointerInput(piece.uid) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown()
-                            val start = down.position
-                            var moved = false
-                            try {
-                                while (true) {
-                                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                                    // Canceled gestures arrive consumed and must never become a tap or drop.
-                                    if (change.isConsumed) break
-                                    val position = change.position
-                                    if ((position - start).getDistance() > 12.dp.toPx()) moved = true
-                                    if (moved) {
-                                        pickedUp = true
-                                        change.consume()
-                                        latestPreview(DragPreview(piece, origin + position, 52.dp))
-                                    }
-                                    if (!change.pressed) {
-                                        if (!moved) latestAction(GameAction.TakeBubble(piece.uid))
-                                        else {
-                                            val root = origin + position
-                                            val bounds = latestBoardRect
-                                            if (bounds.contains(root) && bounds.width > 0) {
-                                                val col = ((root.x - bounds.left) / (bounds.width / BOARD_COLS)).toInt()
-                                                val row = ((root.y - bounds.top) / (bounds.height / BOARD_ROWS)).toInt()
-                                                latestAction(GameAction.TakeBubble(piece.uid, row * BOARD_COLS + col))
-                                            }
-                                        }
-                                        break
-                                    }
+    var origin by remember(tool.uid) { mutableStateOf(Offset.Zero) }
+    var pickedUp by remember(tool.uid) { mutableStateOf(false) }
+    // A narrow bubble keeps the first order card on screen; the count badge carries the rest.
+    GamePanel(Modifier.width(48.dp).height(104.dp).testTag("new_tools").onGloballyPositioned { onBounds(it.boundsInRoot()) }, color = CardPaper) {
+        Box(Modifier.fillMaxSize().semantics { contentDescription = "新工具 ${bubble.size} 件" }, contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Box(Modifier.size(40.dp).testTag("bubble_${tool.uid}").onGloballyPositioned { origin = it.boundsInRoot().topLeft }.pointerInput(tool.uid) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        val start = down.position
+                        var moved = false
+                        try {
+                            while (true) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                // Canceled gestures arrive consumed and must never become a tap or drop.
+                                if (change.isConsumed) break
+                                val position = change.position
+                                if ((position - start).getDistance() > 12.dp.toPx()) moved = true
+                                if (moved) {
+                                    pickedUp = true
+                                    change.consume()
+                                    latestPreview(DragPreview(tool, origin + position, 44.dp))
                                 }
-                            } finally { pickedUp = false; latestPreview(null) }
-                        }
-                    }.semantics { contentDescription = "领取${piece.chain}工具"; onClick { onAction(GameAction.TakeBubble(piece.uid)); true } }, contentAlignment = Alignment.Center) {
-                        GameImage(piece.asset, null, Modifier.fillMaxSize().alpha(if (pickedUp) 0.2f else 1f))
+                                if (!change.pressed) {
+                                    if (!moved) latestAction(GameAction.TakeBubble(tool.uid))
+                                    else {
+                                        val root = origin + position
+                                        val bounds = latestBoardRect
+                                        if (bounds.contains(root) && bounds.width > 0) {
+                                            val col = ((root.x - bounds.left) / (bounds.width / BOARD_COLS)).toInt()
+                                            val row = ((root.y - bounds.top) / (bounds.height / BOARD_ROWS)).toInt()
+                                            latestAction(GameAction.TakeBubble(tool.uid, row * BOARD_COLS + col))
+                                        }
+                                    }
+                                    break
+                                }
+                            }
+                        } finally { pickedUp = false; latestPreview(null) }
                     }
+                }.semantics { contentDescription = "领取${tool.chain}工具"; onClick { onAction(GameAction.TakeBubble(tool.uid)); true } }, contentAlignment = Alignment.Center) {
+                    GameImage(tool.asset, null, Modifier.fillMaxSize().alpha(if (pickedUp) 0.2f else 1f))
                 }
-                if (bubble.size > 2) Text("+${bubble.size - 2}", Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.labelMedium)
+                Text("×${bubble.size}", fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Black, color = DarkWood, maxLines = 1)
             }
         }
     }
@@ -309,7 +392,7 @@ private fun MergeBoard(
     val currentDrop by rememberUpdatedState(onDrop)
     val currentStore by rememberUpdatedState(onAccessibleStore)
     val currentPreview by rememberUpdatedState(onDragPreview)
-    val hint by produceState<GeneratorHint?>(null, board, mainChain, energy, lastInteractionAt, generatorTaps, reducedMotion) {
+    val hintState = produceState<GeneratorHint?>(null, board, mainChain, energy, lastInteractionAt, generatorTaps, reducedMotion) {
         if (board.none { it?.kind == PieceKind.GENERATOR }) { value = null; return@produceState }
         while (true) {
             val time = SystemClock.uptimeMillis()
@@ -321,6 +404,8 @@ private fun MergeBoard(
             delay(if (animating) 16 else 100)
         }
     }
+    // Cells observe only the hint identity and phase; the per-frame scale/alpha are read while drawing.
+    val hintKey by remember(hintState) { derivedStateOf { hintState.value?.let { it.uid to it.phase } } }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val rim = 10.dp
         val cell = minOf(56.dp, (maxWidth - rim * 2) / BOARD_COLS, (maxHeight - rim * 2) / BOARD_ROWS).coerceAtLeast(1.dp)
@@ -395,29 +480,38 @@ private fun MergeBoard(
                                 var entered by remember { mutableStateOf(reducedMotion) }
                                 LaunchedEffect(Unit) { entered = true }
                                 val scale by animateFloatAsState(if (entered) 1f else 0.72f, tween(if (reducedMotion) 0 else 180), label = "pieceAppear")
-                                val activeHint = hint?.takeIf { it.uid == piece.uid }
-                                val cueScale = activeHint?.scale ?: 1f
                                 GameImage(piece.asset, null, Modifier.fillMaxSize().padding(if (piece.kind == PieceKind.ITEM) 2.dp else 0.dp)
-                                    .graphicsLayer { scaleX = scale * cueScale; scaleY = scale * cueScale }
+                                    .graphicsLayer {
+                                        val cue = hintState.value?.takeIf { it.uid == piece.uid }?.scale ?: 1f
+                                        scaleX = scale * cue
+                                        scaleY = scale * cue
+                                    }
                                     .alpha(if (dragFrom == index) 0.2f else 1f))
-                                if (piece.kind == PieceKind.GENERATOR && activeHint != null && dragFrom != index &&
-                                    (activeHint.phase == GeneratorHintPhase.NO_ENERGY || activeHint.badgeAlpha > 0.01f)) {
-                                    GeneratorEnergyBadge(
-                                        activeHint.phase == GeneratorHintPhase.NO_ENERGY,
-                                        Modifier.align(Alignment.Center)
-                                            .size(cell * if (activeHint.phase == GeneratorHintPhase.NO_ENERGY) 0.46f else 0.64f)
-                                            .graphicsLayer {
-                                                val badgeScale = if (activeHint.phase == GeneratorHintPhase.NO_ENERGY) 1f else (0.9f + 0.1f * activeHint.badgeAlpha) * cueScale
-                                                scaleX = badgeScale
-                                                scaleY = badgeScale
-                                                alpha = activeHint.badgeAlpha
-                                            },
-                                    )
+                                if (piece.kind == PieceKind.GENERATOR) {
+                                    val badgePhase = hintKey?.takeIf { it.first == piece.uid }?.second
+                                    if (badgePhase != null && badgePhase != GeneratorHintPhase.WAITING && dragFrom != index) {
+                                        val noEnergy = badgePhase == GeneratorHintPhase.NO_ENERGY
+                                        GeneratorEnergyBadge(
+                                            noEnergy,
+                                            Modifier.align(Alignment.Center)
+                                                .size(cell * if (noEnergy) 0.46f else 0.64f)
+                                                .graphicsLayer {
+                                                    val active = hintState.value?.takeIf { it.uid == piece.uid }
+                                                    val cue = active?.scale ?: 1f
+                                                    val badgeScale = if (noEnergy) 1f else (0.9f + 0.1f * (active?.badgeAlpha ?: 0f)) * cue
+                                                    scaleX = badgeScale
+                                                    scaleY = badgeScale
+                                                    alpha = active?.badgeAlpha ?: 0f
+                                                },
+                                        )
+                                    }
                                 }
                                 if (demand != null) {
-                                    Icon(if (demand.satisfied) Icons.Outlined.CheckCircle else Icons.Outlined.Schedule, null,
-                                        Modifier.align(Alignment.BottomEnd).padding(1.dp).size(11.dp).background(CardPaper, CircleShape),
-                                        tint = if (demand.satisfied) Leaf else DemandPendingInk)
+                                    // A pending need is a plain dot; only a satisfied one becomes a check mark.
+                                    Box(Modifier.align(Alignment.BottomEnd).padding(1.dp).size(11.dp).background(CardPaper, CircleShape), contentAlignment = Alignment.Center) {
+                                        if (demand.satisfied) Icon(Icons.Outlined.CheckCircle, null, Modifier.size(11.dp), tint = Leaf)
+                                        else Box(Modifier.size(8.dp).background(DemandPendingInk, CircleShape))
+                                    }
                                 }
                             }
                         }
@@ -429,6 +523,86 @@ private fun MergeBoard(
 }
 
 private data class DragPreview(val piece: Piece, val position: Offset, val size: Dp)
+
+/**
+ * Day-one guidance is derived from the current state, so nothing new is persisted. The order of the
+ * checks is the order the player has to act in: claim a tool, press the workbench, merge two pieces.
+ */
+private data class TutorialGuide(val cells: List<Int>, val highlightBubble: Boolean, val text: String)
+
+private fun tutorialGuide(state: GameState): TutorialGuide? {
+    val generatorIndex = state.board.indexOfFirst { it?.kind == PieceKind.GENERATOR }
+    val hasItem = state.board.any { it?.kind == PieceKind.ITEM }
+    return when {
+        state.bubble.isNotEmpty() -> TutorialGuide(emptyList(), true, "点一下，领取工具")
+        generatorIndex >= 0 && !hasItem -> TutorialGuide(listOf(generatorIndex), false, "点工具台，产出材料")
+        else -> firstMergePair(state.board)?.let { (first, second) -> TutorialGuide(listOf(first, second), false, "把一样的拖到一起，合成升级") }
+    }
+}
+
+private fun firstMergePair(board: List<Piece?>): Pair<Int, Int>? {
+    val levelOne = board.mapIndexedNotNull { index, piece ->
+        piece?.takeIf { it.kind == PieceKind.ITEM && it.level == 1 }?.let { index to it.chain }
+    }
+    for (chain in levelOne.map { it.second }.distinct()) {
+        val indices = levelOne.filter { it.second == chain }.map { it.first }
+        if (indices.size >= 2) return indices[0] to indices[1]
+    }
+    return null
+}
+
+/** Purely decorative layer: no pointer input, so the player can tap and drag straight through it. */
+@Composable
+private fun TutorialOverlay(guide: TutorialGuide, boardRect: Rect, bubbleRect: Rect, origin: Offset, reducedMotion: Boolean) {
+    if (boardRect.width <= 0f && bubbleRect.width <= 0f) return
+    BoxWithConstraints(Modifier.fillMaxSize().testTag("tutorial_overlay")) {
+        val density = LocalDensity.current
+        val breath = if (reducedMotion) null else rememberInfiniteTransition(label = "tutorial")
+            .animateFloat(1f, 1.06f, infiniteRepeatable(tween(760), RepeatMode.Reverse), label = "tutorialBreath")
+        val cell = if (boardRect.width > 0f) boardRect.width / BOARD_COLS else 0f
+        val highlights = buildList {
+            if (guide.highlightBubble && bubbleRect.width > 0f) {
+                add(Rect(bubbleRect.left - origin.x, bubbleRect.top - origin.y, bubbleRect.right - origin.x, bubbleRect.bottom - origin.y))
+            }
+            if (cell > 0f) guide.cells.forEach { index ->
+                val left = boardRect.left - origin.x + cell * (index % BOARD_COLS)
+                val top = boardRect.top - origin.y + cell * (index / BOARD_COLS)
+                add(Rect(left, top, left + cell, top + cell))
+            }
+        }
+        highlights.forEach { target ->
+            Box(Modifier.offset { IntOffset(target.left.roundToInt(), target.top.roundToInt()) }
+                .size(with(density) { target.width.toDp() }, with(density) { target.height.toDp() })
+                .graphicsLayer {
+                    val pulse = breath?.value ?: 1f
+                    scaleX = pulse
+                    scaleY = pulse
+                }
+                .border(2.dp, SelectionYellow, RoundedCornerShape(10.dp)))
+        }
+        val anchor = highlights.firstOrNull() ?: return@BoxWithConstraints
+        val gap = with(density) { 6.dp.toPx() }
+        val tipWidth = with(density) { 200.dp.toPx() }
+        val tipHeight = with(density) { 40.dp.toPx() }
+        val screenWidth = with(density) { maxWidth.toPx() }
+        val screenHeight = with(density) { maxHeight.toPx() }
+        val x: Float
+        val y: Float
+        if (guide.highlightBubble) {
+            // Under the tool bubble, over the board where the tool will land: beside it would cover the first order.
+            x = anchor.left.coerceIn(gap, (screenWidth - tipWidth - gap).coerceAtLeast(gap))
+            y = anchor.bottom + gap
+        } else {
+            x = anchor.left.coerceIn(gap, (screenWidth - tipWidth - gap).coerceAtLeast(gap))
+            y = if (anchor.bottom + gap + tipHeight <= screenHeight - gap) anchor.bottom + gap
+            else (anchor.top - tipHeight - gap).coerceAtLeast(gap)
+        }
+        GamePanel(Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }.widthIn(max = 200.dp).testTag("tutorial_tip"), radius = 12.dp) {
+            Text(guide.text, Modifier.padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 12.sp, lineHeight = 16.sp,
+                fontWeight = FontWeight.Bold, color = Ink, maxLines = 2)
+        }
+    }
+}
 
 @Composable
 private fun DragPreviewOverlay(preview: State<DragPreview?>, screenOrigin: Offset) {
