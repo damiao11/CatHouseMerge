@@ -53,7 +53,7 @@ internal fun GameCoin(value: Int, modifier: Modifier = Modifier, size: Dp = 18.d
 @Composable
 internal fun GameCoinIcon(modifier: Modifier = Modifier, size: Dp = 22.dp) {
     Box(modifier.size(size).background(Wood, CircleShape).border(1.5.dp, DarkWood, CircleShape), contentAlignment = Alignment.Center) {
-        Text("¥", color = Ink, fontSize = (size.value * .57f).sp, lineHeight = size.value.sp, fontWeight = FontWeight.Black)
+        Icon(Icons.Outlined.Pets, contentDescription = null, modifier = Modifier.size(size * 0.60f), tint = Ink)
     }
 }
 

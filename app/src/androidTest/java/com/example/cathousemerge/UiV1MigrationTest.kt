@@ -141,6 +141,22 @@ class UiV1MigrationTest {
         compose.onNodeWithText("已交付").assertIsDisplayed()
     }
 
+    @Test fun deliveredOrderLeavesTheOrderListWhileRemainingOrdersStay() {
+        val original = content()
+        val first = original.ordersForDay(3).first().copy(id = "order_first", req = listOf(Requirement("wood", 3, 1)))
+        val second = original.ordersForDay(3).last().copy(id = "order_second", req = listOf(Requirement("wood", 4, 1)))
+        val content = original.copy(orders = listOf(first, second), days = listOf(original.day(3).copy(orderIds = listOf(first.id, second.id))))
+        val engine = GameEngine(content)
+        var state by mutableStateOf(minimal(content))
+        compose.setContent { CatTheme { Box(Modifier.width(360.dp).height(780.dp)) { BoardScreen(content, state, GameSettings(reducedMotion = true), { state = engine.reduce(state, it).state }, {}, {}) } } }
+        compose.onNodeWithTag("order_${first.id}").assertIsDisplayed()
+        compose.onNodeWithTag("order_${second.id}").assertIsDisplayed()
+        compose.onNodeWithTag("deliver_${first.id}").performClick()
+        compose.runOnIdle { assertTrue(first.id in state.delivered) }
+        compose.onNodeWithTag("order_${first.id}").assertDoesNotExist()
+        compose.onNodeWithTag("order_${second.id}").assertIsDisplayed()
+    }
+
     @Test fun endOfDayRemainsAvailableWithUnclaimedToolsAndAFullBoard() {
         val content = content()
         val state = minimal(content).copy(board = List(BOARD_SIZE) { Piece(30L + it, "wood", 1, PieceKind.ITEM) },
