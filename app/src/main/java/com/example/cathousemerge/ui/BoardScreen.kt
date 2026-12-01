@@ -75,7 +75,7 @@ internal fun BoardScreen(
         if (!state.tutorialDone && state.board.any { it?.kind == PieceKind.ITEM && it.level > 1 }) onAction(GameAction.TutorialComplete)
     }
     val piece = selected?.let { state.board.getOrNull(it) }
-    val remaining = content.ordersForDay(state.day).count { it.id !in state.delivered }
+    val activeOrders = content.ordersForDay(state.day).filter { it.id !in state.delivered }
     val countdown = ((ENERGY_INTERVAL_MS - (now - state.energyAt).coerceAtLeast(0) % ENERGY_INTERVAL_MS) / 1000).toInt()
     BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { screenOrigin = it.boundsInRoot().topLeft }
         .pointerInput(Unit) { awaitPointerEventScope { while (true) { val event = awaitPointerEvent(PointerEventPass.Initial); if (event.changes.any { it.pressed || it.previousPressed }) lastInteractionAt = SystemClock.uptimeMillis() } } }) {
@@ -103,7 +103,7 @@ internal fun BoardScreen(
             }
             // These slots stay fixed when a selection, reward, or end-of-day action appears.
             Box(Modifier.fillMaxWidth().height(120.dp).testTag("order_slot"), contentAlignment = Alignment.Center) {
-                if (remaining == 0 && state.bubble.isEmpty()) {
+                if (activeOrders.isEmpty() && state.bubble.isEmpty()) {
                     GamePanel(Modifier.fillMaxWidth().testTag("orders_completed"), color = DemandSatisfied) {
                         Row(Modifier.heightIn(min = 54.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Outlined.CheckCircle, null, Modifier.size(20.dp), tint = Leaf)
@@ -125,7 +125,7 @@ internal fun BoardScreen(
                                 }
                             }
                         }
-                        items(content.ordersForDay(state.day), key = OrderDef::id) { order ->
+                        items(activeOrders, key = OrderDef::id) { order ->
                             OrderCard(content, state, order, engine.orderProgress(state, order), engine.isOrderReady(state, order)) { onAction(GameAction.Deliver(order.id)) }
                         }
                     }
@@ -315,9 +315,10 @@ private fun MergeBoard(
             val time = SystemClock.uptimeMillis()
             val next = GeneratorHints.at(board, mainChain, energy, time, lastInteractionAt, generatorTaps, reducedMotion)
             value = next
-            val cycle = (time - lastInteractionAt - GeneratorHints.IDLE_MS).coerceAtLeast(0) % GeneratorHints.CYCLE_MS
-            // Animate the 600ms pulse at frame cadence. Steady badges do not recompose the board.
-            delay(if (next?.phase == GeneratorHintPhase.PULSE && cycle < 2_600) 16 else 100)
+            val animating = next != null && !reducedMotion && next.phase != GeneratorHintPhase.NO_ENERGY &&
+                (next.phase == GeneratorHintPhase.BADGE || next.scale != 1f)
+            // Animate the active glow & scale cycle at frame cadence; steady states poll at 100ms.
+            delay(if (animating) 16 else 100)
         }
     }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
@@ -397,12 +398,21 @@ private fun MergeBoard(
                                 val activeHint = hint?.takeIf { it.uid == piece.uid }
                                 val cueScale = activeHint?.scale ?: 1f
                                 GameImage(piece.asset, null, Modifier.fillMaxSize().padding(if (piece.kind == PieceKind.ITEM) 2.dp else 0.dp)
-                                    .graphicsLayer { scaleX = scale * cueScale; scaleY = scale * cueScale; shape = RoundedCornerShape(7.dp); shadowElevation = ((cueScale - 1f) / 0.06f).coerceIn(0f, 1f) * 2.dp.toPx() }
+                                    .graphicsLayer { scaleX = scale * cueScale; scaleY = scale * cueScale }
                                     .alpha(if (dragFrom == index) 0.2f else 1f))
                                 if (piece.kind == PieceKind.GENERATOR && activeHint != null && dragFrom != index &&
-                                    (activeHint.phase == GeneratorHintPhase.BADGE || activeHint.phase == GeneratorHintPhase.NO_ENERGY)) {
-                                    GeneratorEnergyBadge(activeHint.phase == GeneratorHintPhase.NO_ENERGY,
-                                        Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).size(cell * 0.4f).alpha(activeHint.badgeAlpha))
+                                    (activeHint.phase == GeneratorHintPhase.NO_ENERGY || activeHint.badgeAlpha > 0.01f)) {
+                                    GeneratorEnergyBadge(
+                                        activeHint.phase == GeneratorHintPhase.NO_ENERGY,
+                                        Modifier.align(Alignment.Center)
+                                            .size(cell * if (activeHint.phase == GeneratorHintPhase.NO_ENERGY) 0.46f else 0.64f)
+                                            .graphicsLayer {
+                                                val badgeScale = if (activeHint.phase == GeneratorHintPhase.NO_ENERGY) 1f else (0.9f + 0.1f * activeHint.badgeAlpha) * cueScale
+                                                scaleX = badgeScale
+                                                scaleY = badgeScale
+                                                alpha = activeHint.badgeAlpha
+                                            },
+                                    )
                                 }
                                 if (demand != null) {
                                     Icon(if (demand.satisfied) Icons.Outlined.CheckCircle else Icons.Outlined.Schedule, null,

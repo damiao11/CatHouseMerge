@@ -97,15 +97,32 @@ class IterationFeedbackTest {
         assertEquals(1L, GeneratorHints.at(board, "metal", 10, 3_000, 0, emptyMap())?.uid)
     }
 
-    @Test fun hintsWaitThreeSecondsAlternateWithoutOverlapAndPauseForTenSeconds() {
+    @Test fun hintsWaitThreeSecondsPulseWithCenteredBadgeAndPauseForTenSeconds() {
         val board = state(0 to generator(1)).board
         fun hint(time: Long) = GeneratorHints.at(board, "wood", 1, time, 0, emptyMap())!!
         assertEquals(GeneratorHintPhase.WAITING, hint(2_999).phase)
+        assertEquals(0f, hint(2_999).badgeAlpha, 0.0001f)
+        assertEquals(1f, hint(2_999).scale, 0.0001f)
+
         assertEquals(GeneratorHintPhase.BADGE, hint(3_000).phase)
-        assertEquals(1f, hint(4_999).scale, 0.0001f)
-        assertEquals(GeneratorHintPhase.PULSE, hint(5_000).phase)
-        assertEquals(1.06f, hint(5_300).scale, 0.0001f)
-        assertEquals(1f, hint(5_600).scale, 0.0001f)
+        assertEquals(0f, hint(3_000).badgeAlpha, 0.0001f)
+        assertEquals(1f, hint(3_000).scale, 0.0001f)
+
+        assertEquals(GeneratorHintPhase.BADGE, hint(3_400).phase)
+        assertEquals(1f, hint(3_400).badgeAlpha, 0.0001f)
+        assertTrue(hint(3_400).scale > 1f)
+
+        assertEquals(GeneratorHintPhase.BADGE, hint(4_200).phase)
+        assertEquals(1.07f, hint(4_200).scale, 0.0001f)
+        assertEquals(1f, hint(4_200).badgeAlpha, 0.0001f)
+
+        assertEquals(GeneratorHintPhase.BADGE, hint(5_200).phase)
+        assertEquals(0.5f, hint(5_200).badgeAlpha, 0.0001f)
+
+        assertEquals(GeneratorHintPhase.WAITING, hint(5_400).phase)
+        assertEquals(1f, hint(5_400).scale, 0.0001f)
+        assertEquals(0f, hint(5_400).badgeAlpha, 0.0001f)
+
         assertEquals(GeneratorHintPhase.BADGE, hint(7_000).phase)
         assertNull(GeneratorHints.at(board, "wood", 1, 9_999, 0, mapOf(1L to 0L)))
         assertNotNull(GeneratorHints.at(board, "wood", 1, 10_000, 0, mapOf(1L to 0L)))
@@ -113,10 +130,10 @@ class IterationFeedbackTest {
 
     @Test fun lowEnergyAndReducedMotionNeverPulse() {
         val board = state(0 to generator(1)).board
-        val noEnergy = GeneratorHints.at(board, "wood", 0, 5_300, 0, emptyMap())!!
+        val noEnergy = GeneratorHints.at(board, "wood", 0, 4_200, 0, emptyMap())!!
         assertEquals(GeneratorHintPhase.NO_ENERGY, noEnergy.phase)
         assertEquals(1f, noEnergy.scale, 0f)
-        val reduced = GeneratorHints.at(board, "wood", 10, 5_300, 0, emptyMap(), reducedMotion = true)!!
+        val reduced = GeneratorHints.at(board, "wood", 10, 4_200, 0, emptyMap(), reducedMotion = true)!!
         assertEquals(GeneratorHintPhase.BADGE, reduced.phase)
         assertEquals(1f, reduced.scale, 0f)
     }
