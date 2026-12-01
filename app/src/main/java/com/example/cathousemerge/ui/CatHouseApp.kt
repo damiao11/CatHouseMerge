@@ -120,15 +120,17 @@ fun CatHouseApp(
             }
         }
         Surface(Modifier.fillMaxSize(), color = Paper) {
-            // The root fills the whole window; full-bleed layers (dialogue, summary) paint under the
-            // status bar while every ordinary page keeps its own safe-area padding.
+            // The root fills the whole window; full-bleed layers (welcome, dialogue, summary) paint under
+            // the status bar while every ordinary page keeps its own safe-area padding.
             Box(Modifier.fillMaxSize()) {
                 AnimatedContent(
                     targetState = screen,
+                    modifier = Modifier.fillMaxSize(),
                     transitionSpec = { fadeIn(tween(if (settings.reducedMotion) 0 else 180)) togetherWith fadeOut(tween(if (settings.reducedMotion) 0 else 120)) },
                     label = "screen",
                 ) { route ->
-                    val fullBleed = route == "summary"
+                    // Welcome pads its own bottom actions and summary pads its own card.
+                    val fullBleed = route == "welcome" || route == "summary"
                     Box(Modifier.fillMaxSize().then(if (fullBleed) Modifier else Modifier.safeDrawingPadding())) {
                         when (route) {
                             "welcome" -> WelcomeScreen(state, settings.reducedMotion) { started = true; screen = if (state.completed) "summary" else "board" }
@@ -150,9 +152,11 @@ fun CatHouseApp(
                     content.dialogue.scenes[id]?.let { scene ->
                         val room = content.day(state.day).room
                         val roomRepaired = content.days.filter { it.room == room }.all { it.day in state.builtDays }
-                        DialogueOverlay(id, scene, room, roomRepaired, settings.reducedMotion) {
-                            latestOnAction(GameAction.SeenDialogue(id))
-                            dialogueId = null
+                        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                            DialogueOverlay(id, scene, room, roomRepaired, settings.reducedMotion) {
+                                latestOnAction(GameAction.SeenDialogue(id))
+                                dialogueId = null
+                            }
                         }
                     }
                 }

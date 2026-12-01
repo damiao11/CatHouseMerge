@@ -16,8 +16,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -74,6 +74,17 @@ internal fun BoardScreen(
     val demands = remember(state.board, state.delivered, state.day, content) { engine.itemDemandFeedback(state) }
     var lastInteractionAt by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
     var generatorTaps by remember { mutableStateOf(emptyMap<Long, Long>()) }
+    var touching by remember { mutableStateOf(false) }
+    val activeOrders = remember(content, state.day, state.delivered) {
+        content.ordersForDay(state.day).filter { it.id !in state.delivered }
+    }
+    val ordersCollapsed = activeOrders.isEmpty() && state.bubble.isEmpty()
+    // A newly reopened strip must not inherit a disposed list's scroll/layout state.
+    val ordersScroll = key(ordersCollapsed) { rememberLazyListState() }
+    val hintsPaused = touching || ordersScroll.isScrollInProgress
+    LaunchedEffect(ordersScroll.isScrollInProgress) {
+        lastInteractionAt = SystemClock.uptimeMillis()
+    }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showInfo by remember { mutableStateOf(false) }
     var newToolRect by remember { mutableStateOf(Rect.Zero) }
@@ -83,10 +94,24 @@ internal fun BoardScreen(
         if (!state.tutorialDone && state.board.any { it?.kind == PieceKind.ITEM && it.level > 1 }) onAction(GameAction.TutorialComplete)
     }
     val piece = selected?.let { state.board.getOrNull(it) }
-    val activeOrders = content.ordersForDay(state.day).filter { it.id !in state.delivered }
     val countdown = ((ENERGY_INTERVAL_MS - (now - state.energyAt).coerceAtLeast(0) % ENERGY_INTERVAL_MS) / 1000).toInt()
     BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { screenOrigin = it.boundsInRoot().topLeft }
-        .pointerInput(Unit) { awaitPointerEventScope { while (true) { val event = awaitPointerEvent(PointerEventPass.Initial); if (event.changes.any { it.pressed || it.previousPressed }) lastInteractionAt = SystemClock.uptimeMillis() } } }) {
+        .pointerInput(Unit) {
+            try {
+                awaitPointerEventScope {
+                    while (true) {
+                        val pressed = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+                        if (touching != pressed) {
+                            touching = pressed
+                            lastInteractionAt = SystemClock.uptimeMillis()
+                        }
+                    }
+                }
+            } finally {
+                touching = false
+                lastInteractionAt = SystemClock.uptimeMillis()
+            }
+        }) {
         GameBackground(Modifier.matchParentSize())
         val fontScale = LocalDensity.current.fontScale
         val headerHeight = 60.dp * (fontScale * .9f).coerceAtLeast(1f)
@@ -111,7 +136,7 @@ internal fun BoardScreen(
             }
             // These slots stay fixed when a selection, reward, or end-of-day action appears.
             Box(Modifier.fillMaxWidth().height(120.dp).testTag("order_slot"), contentAlignment = Alignment.Center) {
-                if (activeOrders.isEmpty() && state.bubble.isEmpty()) {
+                if (ordersCollapsed) {
                     GamePanel(Modifier.fillMaxWidth().testTag("orders_completed"), color = DemandSatisfied) {
                         Row(Modifier.heightIn(min = 54.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Outlined.CheckCircle, null, Modifier.size(20.dp), tint = Leaf)
@@ -128,17 +153,16 @@ internal fun BoardScreen(
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         // The card keeps the 06 widths as a ceiling and shrinks so a 24dp peek always stays free.
                         // The scroll hint lives in that peek, so it can never sit on the deliver button.
-                        val spec = if (fontScale > 1.2f) 296.dp else 272.dp
+                        val spec = orderCardSpecWidth(fontScale)
                         val toolW = if (state.bubble.isNotEmpty()) 48.dp else 0.dp
                         val gap = 10.dp
                         val peek = 24.dp
                         val avail = (maxWidth - (if (toolW > 0.dp) toolW + gap else 0.dp) - peek).coerceAtLeast(0.dp)
                         val cardW = minOf(spec, avail).coerceAtLeast(ORDER_CARD_MIN_WIDTH)
-                        val listState = rememberLazyListState()
                         val scope = rememberCoroutineScope()
-                        val canScrollForward by remember { derivedStateOf { listState.canScrollForward } }
+                        val canScrollForward by remember(ordersScroll) { derivedStateOf { ordersScroll.canScrollForward } }
                         val lastIndex = ((if (state.bubble.isNotEmpty()) 1 else 0) + (if (engine.canAdvance(state)) 1 else 0) + activeOrders.size - 1).coerceAtLeast(0)
-                        LazyRow(Modifier.fillMaxSize().testTag("orders"), state = listState, contentPadding = PaddingValues(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        LazyRow(Modifier.fillMaxSize().testTag("orders"), state = ordersScroll, contentPadding = PaddingValues(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
                             if (state.bubble.isNotEmpty()) item(key = "tools") { NewToolCard(state.bubble, boardRect, { newToolRect = it }, onAction) { dragPreview.value = it } }
                             if (engine.canAdvance(state)) item(key = "advance") {
                                 GamePanel(Modifier.width(156.dp).height(104.dp).testTag("summary_open").clickable { onNavigate("summary") }, color = DemandSatisfied) {
@@ -150,13 +174,13 @@ internal fun BoardScreen(
                                 }
                             }
                             items(activeOrders, key = OrderDef::id) { order ->
-                                OrderCard(content, state, order, engine.orderProgress(state, order), engine.isOrderReady(state, order), { onAction(GameAction.Deliver(order.id)) }, cardWidth = cardW)
+                                OrderCard(content, state, order, engine.orderProgress(state, order), engine.isOrderReady(state, order), cardW) { onAction(GameAction.Deliver(order.id)) }
                             }
                         }
                         // The hint sits in the vertical middle so it never covers the deliver button or the reward.
                         if (canScrollForward) {
                             GamePanel(Modifier.align(Alignment.CenterEnd).size(28.dp).testTag("orders_scroll_hint")
-                                .clickable { scope.launch { listState.animateScrollToItem((listState.firstVisibleItemIndex + 1).coerceAtMost(lastIndex)) } }, radius = 14.dp) {
+                                .clickable { scope.launch { ordersScroll.animateScrollToItem((ordersScroll.firstVisibleItemIndex + 1).coerceAtMost(lastIndex)) } }, radius = 14.dp) {
                                 Icon(Icons.Outlined.ChevronRight, "更多订单", Modifier.align(Alignment.Center).size(18.dp), tint = DarkWood)
                             }
                         }
@@ -164,7 +188,7 @@ internal fun BoardScreen(
                 }
             }
             MergeBoard(content, state.board, selected, engine.generatorCap(state.day), settings.reducedMotion,
-                Modifier.weight(1f).fillMaxWidth(), demands, GeneratorHints.mainChain(content, state.day), state.energy, lastInteractionAt, generatorTaps,
+                Modifier.weight(1f).fillMaxWidth(), demands, GeneratorHints.mainChain(content, state.day), state.energy, lastInteractionAt, generatorTaps, hintsPaused,
                 onBounds = { boardRect = it }, onDragPreview = { dragPreview.value = it },
                 onAccessibleStore = { index -> onAction(GameAction.Store(index)); if (state.day >= 4 && state.warehouse.size < state.warehouseCapacity) selected = null },
                 onTap = { index ->
@@ -379,6 +403,7 @@ private fun MergeBoard(
     energy: Int,
     lastInteractionAt: Long,
     generatorTaps: Map<Long, Long>,
+    hintsPaused: Boolean,
     onBounds: (Rect) -> Unit,
     onAccessibleStore: (Int) -> Unit,
     onDragPreview: (DragPreview?) -> Unit,
@@ -392,20 +417,23 @@ private fun MergeBoard(
     val currentDrop by rememberUpdatedState(onDrop)
     val currentStore by rememberUpdatedState(onAccessibleStore)
     val currentPreview by rememberUpdatedState(onDragPreview)
-    val hintState = produceState<GeneratorHint?>(null, board, mainChain, energy, lastInteractionAt, generatorTaps, reducedMotion) {
+    val latestInteractionAt by rememberUpdatedState(lastInteractionAt)
+    val latestGeneratorTaps by rememberUpdatedState(generatorTaps)
+    // Read in the draw phase below, so the 16ms glow cadence never recomposes the board.
+    val hintState = produceState<GeneratorHint?>(null, board, mainChain, energy, hintsPaused, reducedMotion) {
         if (board.none { it?.kind == PieceKind.GENERATOR }) { value = null; return@produceState }
         while (true) {
             val time = SystemClock.uptimeMillis()
-            val next = GeneratorHints.at(board, mainChain, energy, time, lastInteractionAt, generatorTaps, reducedMotion)
+            val next = GeneratorHints.at(board, mainChain, energy, time, latestInteractionAt, latestGeneratorTaps, reducedMotion, hintsPaused)
             value = next
             val animating = next != null && !reducedMotion && next.phase != GeneratorHintPhase.NO_ENERGY &&
                 (next.phase == GeneratorHintPhase.BADGE || next.scale != 1f)
             // Animate the active glow & scale cycle at frame cadence; steady states poll at 100ms.
-            delay(if (animating) 16 else 100)
+            delay(if (hintsPaused) 250 else if (animating) 16 else 100)
         }
     }
     // Cells observe only the hint identity and phase; the per-frame scale/alpha are read while drawing.
-    val hintKey by remember(hintState) { derivedStateOf { hintState.value?.let { it.uid to it.phase } } }
+    val hintKey by remember(hintState, hintsPaused) { derivedStateOf { hintState.value?.takeIf { !hintsPaused }?.let { it.uid to it.phase } } }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val rim = 10.dp
         val cell = minOf(56.dp, (maxWidth - rim * 2) / BOARD_COLS, (maxHeight - rim * 2) / BOARD_ROWS).coerceAtLeast(1.dp)
@@ -482,7 +510,7 @@ private fun MergeBoard(
                                 val scale by animateFloatAsState(if (entered) 1f else 0.72f, tween(if (reducedMotion) 0 else 180), label = "pieceAppear")
                                 GameImage(piece.asset, null, Modifier.fillMaxSize().padding(if (piece.kind == PieceKind.ITEM) 2.dp else 0.dp)
                                     .graphicsLayer {
-                                        val cue = hintState.value?.takeIf { it.uid == piece.uid }?.scale ?: 1f
+                                        val cue = hintState.value?.takeIf { !hintsPaused && it.uid == piece.uid }?.scale ?: 1f
                                         scaleX = scale * cue
                                         scaleY = scale * cue
                                     }
@@ -496,7 +524,7 @@ private fun MergeBoard(
                                             Modifier.align(Alignment.Center)
                                                 .size(cell * if (noEnergy) 0.46f else 0.64f)
                                                 .graphicsLayer {
-                                                    val active = hintState.value?.takeIf { it.uid == piece.uid }
+                                                    val active = hintState.value?.takeIf { !hintsPaused && it.uid == piece.uid }
                                                     val cue = active?.scale ?: 1f
                                                     val badgeScale = if (noEnergy) 1f else (0.9f + 0.1f * (active?.badgeAlpha ?: 0f)) * cue
                                                     scaleX = badgeScale

@@ -134,7 +134,7 @@ class UiV1MigrationTest {
         val content = content(); val order = content.ordersForDay(3).first()
         var done by mutableStateOf(false)
         compose.setContent { CatTheme {
-            OrderCard(content, minimal(content).copy(delivered = if(done) setOf(order.id) else emptySet()), order, List(order.req.size) { 0 }, false, {})
+            OrderCard(content, minimal(content).copy(delivered = if(done) setOf(order.id) else emptySet()), order, List(order.req.size) { 0 }, false) {}
         } }
         compose.runOnIdle { done = true }
         order.req.forEachIndexed { index, req ->
