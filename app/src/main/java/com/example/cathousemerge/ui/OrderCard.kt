@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.cathousemerge.game.*
@@ -28,23 +29,49 @@ internal val DemandPending = Color(0xFFFFF0CA)
 internal val DemandPendingInk = Color(0xFF906126)
 internal val DemandSatisfied = Color(0xFFE6F0CC)
 
+/** Spec order card width (06): 288dp, or 320dp when the font scale is above 1.2. */
+internal fun orderCardSpecWidth(fontScale: Float): Dp = if (fontScale > 1.2f) 320.dp else 288.dp
+
+/** Smallest order card; below this the row would rather scroll than squeeze the deliver button. */
+internal val ORDER_CARD_MIN_WIDTH = 200.dp
+/** Cards narrower than this switch to the smaller avatar so the materials keep most of the space. */
+internal val ORDER_CARD_COMPACT_WIDTH = 240.dp
+
+/**
+ * One order card. The order row may narrow the card on small screens (a tool bubble takes part of the
+ * row), so the width can be supplied; otherwise the 06 spec width applies. Narrow cards shrink the
+ * avatar and the material icons instead of pushing the deliver button off screen.
+ */
 @Composable
-internal fun OrderCard(content: GameContent, state: GameState, order: OrderDef, progress: List<Int>, ready: Boolean, onClick: () -> Unit) {
+internal fun OrderCard(
+    content: GameContent,
+    state: GameState,
+    order: OrderDef,
+    progress: List<Int>,
+    ready: Boolean,
+    cardWidth: Dp? = null,
+    onClick: () -> Unit,
+) {
     val done = order.id in state.delivered
     val fontScale = LocalDensity.current.fontScale
-    val width = if (fontScale > 1.2f) 320.dp else 288.dp
-    val itemSize = when {
+    val width = cardWidth ?: orderCardSpecWidth(fontScale)
+    val avatarSize = if (width < ORDER_CARD_COMPACT_WIDTH) 40.dp else 50.dp
+    val specItemSize = when {
         fontScale > 1.4f -> 34.dp
         fontScale > 1.2f -> 40.dp
         order.req.size == 1 -> 52.dp
         else -> 48.dp
     }
+    // Row padding 2×8, two 8dp gaps and the 64dp action column are fixed; the materials share the rest.
+    val itemsWidth = width - 16.dp - avatarSize - 16.dp - 64.dp
+    val perItem = (itemsWidth - 4.dp * (order.req.size - 1).coerceAtLeast(0)) / order.req.size.coerceAtLeast(1)
+    val itemSize = minOf(specItemSize, perItem).coerceAtLeast(24.dp)
     GamePanel(Modifier.width(width).height(104.dp).testTag("order_${order.id}")
         .semantics { stateDescription = if (done) "已交付" else if (ready) "可交付" else "进行中" }) {
         Row(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val cat = catForDay(order.day)
-            GameImage("cat_$cat", "${catName(cat)}的订单", Modifier.size(50.dp).testTag("order_avatar_${order.id}"))
+            GameImage("cat_$cat", "${catName(cat)}的订单", Modifier.size(avatarSize).testTag("order_avatar_${order.id}"))
             Row(Modifier.weight(1f).testTag("order_items_${order.id}"),
                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 order.req.forEachIndexed { index, req ->

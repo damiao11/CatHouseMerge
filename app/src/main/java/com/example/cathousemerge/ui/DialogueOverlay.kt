@@ -69,42 +69,45 @@ internal fun DialogueOverlay(
         }
         val cardHeight = with(density) { 96.sp.toDp() } + 88.dp
         Box(Modifier.fillMaxSize().clickable(onClick = advance).testTag("dialogue_next")) {
-            SceneImage("rooms/room_${room}_${if (roomRepaired) "after" else "before"}.webp", "当前房间", Modifier.fillMaxSize())
+            SceneImage("rooms/room_${room}_${if (roomRepaired) "after" else "before"}.webp", "当前房间", Modifier.fillMaxSize(), placeholder = Ink.copy(alpha = 0.9f))
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.60f)))
-            TextButton(onFinish, Modifier.align(Alignment.TopEnd).padding(12.dp).testTag("dialogue_skip")) {
-                Text("略过这段", color = CardPaper)
-            }
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp)
-                .height(cardHeight + 112.dp)) {
-                Surface(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(cardHeight)
-                        .shadow(12.dp, RoundedCornerShape(24.dp), ambientColor = Ink.copy(alpha = 0.18f), spotColor = Ink.copy(alpha = 0.18f))
-                        .testTag("dialogue_card"),
-                    color = CardPaper, shape = RoundedCornerShape(24.dp), border = BorderStroke(4.dp, Wood),
-                ) {
-                    Box {
-                        Text(line.text.take(visible), Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 32.dp)
-                            .testTag("dialogue_text"), style = textStyle, maxLines = 3)
-                        IconButton(advance, Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 4.dp)
-                            .size(48.dp).testTag("dialogue_advance")) {
-                            Icon(
-                                if (page == pages.lastIndex) Icons.Outlined.ArrowDropDown else Icons.Outlined.FastForward,
-                                if (visible < line.text.length) "显示完整对话" else if (page == pages.lastIndex) "结束对话" else "下一句",
-                                Modifier.size(24.dp), tint = Color(0xFFE8D2B0),
-                            )
+            // Art and scrim stay edge-to-edge; only the controls respect the system bars.
+            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                TextButton(onFinish, Modifier.align(Alignment.TopEnd).padding(12.dp).testTag("dialogue_skip")) {
+                    Text("略过这段", color = CardPaper)
+                }
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp)
+                    .height(cardHeight + 112.dp)) {
+                    Surface(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(cardHeight)
+                            .shadow(12.dp, RoundedCornerShape(24.dp), ambientColor = Ink.copy(alpha = 0.18f), spotColor = Ink.copy(alpha = 0.18f))
+                            .testTag("dialogue_card"),
+                        color = CardPaper, shape = RoundedCornerShape(24.dp), border = BorderStroke(4.dp, Wood),
+                    ) {
+                        Box {
+                            Text(line.text.take(visible), Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 32.dp)
+                                .testTag("dialogue_text"), style = textStyle, maxLines = 3)
+                            IconButton(advance, Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 4.dp)
+                                .size(48.dp).testTag("dialogue_advance")) {
+                                Icon(
+                                    if (page == pages.lastIndex) Icons.Outlined.ArrowDropDown else Icons.Outlined.FastForward,
+                                    if (visible < line.text.length) "显示完整对话" else if (page == pages.lastIndex) "结束对话" else "下一句",
+                                    Modifier.size(24.dp), tint = DarkWood,
+                                )
+                            }
                         }
                     }
-                }
-                if (line.who != "narrator" && line.who != "player") {
-                    GameImage("cat_${line.who}", catName(line.who), Modifier.offset(x = 8.dp).size(128.dp).testTag("dialogue_avatar"))
-                }
-                val ribbon = remember { GenericShape { size, _ ->
-                    moveTo(0f, 0f); lineTo(size.width, 0f); lineTo(size.width - size.height * 0.25f, size.height / 2)
-                    lineTo(size.width, size.height); lineTo(0f, size.height); close()
-                } }
-                Surface(Modifier.offset(x = (-4).dp, y = 92.dp).testTag("dialogue_name"), color = Color(0xFF7FA05A), shape = ribbon) {
-                    Text(catName(line.who), Modifier.padding(horizontal = 24.dp, vertical = 7.dp), fontFamily = BodyFont,
-                        fontSize = 18.sp, color = Color.White)
+                    if (line.who != "narrator" && line.who != "player") {
+                        GameImage("cat_${line.who}", catName(line.who), Modifier.offset(x = 8.dp).size(128.dp).testTag("dialogue_avatar"))
+                    }
+                    val ribbon = remember { GenericShape { size, _ ->
+                        moveTo(0f, 0f); lineTo(size.width, 0f); lineTo(size.width - size.height * 0.25f, size.height / 2)
+                        lineTo(size.width, size.height); lineTo(0f, size.height); close()
+                    } }
+                    Surface(Modifier.offset(x = (-4).dp, y = 92.dp).testTag("dialogue_name"), color = Color(0xFF7FA05A), shape = ribbon) {
+                        Text(catName(line.who), Modifier.padding(horizontal = 24.dp, vertical = 7.dp), fontFamily = BodyFont,
+                            fontSize = 18.sp, color = Color.White)
+                    }
                 }
             }
         }

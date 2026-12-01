@@ -9,7 +9,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Eco
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Pets
@@ -56,13 +55,13 @@ internal fun WelcomeScreen(state: GameState, reducedMotion: Boolean, onStart: ()
         val coverWidth = maxWidth
         val coverHeight = maxHeight
         SceneImage("scenes/scene_splash.webp", "一只猫独自守着旧屋", Modifier.fillMaxSize().testTag("welcome_background"))
-        Icon(Icons.Outlined.Cloud, null, Modifier.offset(x = coverWidth * 0.62f, y = coverHeight * 0.05f).size(72.dp), tint = CardPaper.copy(alpha = 0.26f))
-        Icon(Icons.Outlined.Cloud, null, Modifier.offset(x = coverWidth * 0.08f, y = coverHeight * 0.27f).size(44.dp), tint = CardPaper.copy(alpha = 0.18f))
+        // No Material clouds on the watercolour cover; only a few near-invisible leaves drift,
+        // keeping the illustration itself as the visual authority.
         listOf(Triple(0.08f, 0.14f, -22f), Triple(0.86f, 0.25f, 25f), Triple(0.12f, 0.38f, -38f)).forEachIndexed { index, (x, y, turn) ->
             Icon(Icons.Outlined.Eco, null,
                 Modifier.offset(x = coverWidth * x + (drift * 5).dp, y = coverHeight * y + (drift * (6 + index * 2)).dp)
                     .size(if (index == 1) 20.dp else 25.dp).graphicsLayer { rotationZ = turn + drift * 8f },
-                tint = Color(0xFF9E985E).copy(alpha = 0.55f))
+                tint = Color(0xFF9E985E).copy(alpha = 0.20f))
         }
         Image(painterResource(R.drawable.ui_cover_title), "猫屋合合",
             Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = coverHeight * 0.06f)

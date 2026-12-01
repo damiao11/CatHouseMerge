@@ -1,5 +1,8 @@
 package com.example.cathousemerge.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
@@ -18,12 +21,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import com.example.cathousemerge.BuildConfig
 import com.example.cathousemerge.game.*
 import kotlinx.coroutines.delay
@@ -31,6 +36,12 @@ import kotlinx.coroutines.delay
 // Success feedback is deliberately brief; informational/error messages remain longer.
 internal fun gameMessageHoldMillis(effect: GameEffect?): Long =
     if (effect == GameEffect.DELIVER || effect == GameEffect.BUILD) 1200L else 2400L
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 @Composable
 fun CatHouseApp(
@@ -55,6 +66,20 @@ fun CatHouseApp(
         var toastText by remember { mutableStateOf("") }
         val latestOnAction by rememberUpdatedState(onAction)
         val latestMessageShown by rememberUpdatedState(onMessageShown)
+        // Dialogue and summary paint a dark scrim under the status bar, so their icons must turn white.
+        val view = LocalView.current
+        val lightStatusBarContent = dialogueId == null && screen != "summary"
+        LaunchedEffect(lightStatusBarContent) {
+            val window = view.context.findActivity()?.window ?: return@LaunchedEffect
+            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = lightStatusBarContent
+        }
+        DisposableEffect(Unit) {
+            onDispose {
+                view.context.findActivity()?.window?.let { window ->
+                    WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = true
+                }
+            }
+        }
         LaunchedEffect(messageId) {
             if (!message.isNullOrBlank()) {
                 toastText = message
@@ -65,8 +90,11 @@ fun CatHouseApp(
                 latestMessageShown()
             } else toastVisible = false
         }
-        LaunchedEffect(started, state.day, state.delivered, state.builtDays, state.seenDialogue, state.choices) {
+        LaunchedEffect(started, screen, state.day, state.delivered, state.builtDays, state.seenDialogue, state.choices) {
             if (!started) { dialogueId = null; choicePending = false; return@LaunchedEffect }
+            // Repairing in place must keep the finished result on screen: the day's choice and
+            // outro wait until the player is back on the board, while intro / cat scenes still play.
+            val onBuild = screen == "build"
             val today = content.day(state.day)
             val intro = today.dialogue["intro"]?.takeIf { it !in state.seenDialogue }
             val catRequestDone = content.ordersForDay(state.day).any { it.type == "cat" && it.id in state.delivered }
@@ -75,11 +103,11 @@ fun CatHouseApp(
             }?.key
             val built = state.day in state.builtDays
             val options = content.dialogue.scenes.filterValues { it.day == state.day && it.kind == "choice" }
-            val needsChoice = built && options.isNotEmpty() && state.day !in state.choices
+            val needsChoice = built && options.isNotEmpty() && state.day !in state.choices && !onBuild
             val choice = state.choices[state.day]?.takeIf { built && it !in state.seenDialogue }
             val allDone = content.ordersForDay(state.day).all { it.id in state.delivered } && built
             val outro = today.dialogue["outro"]?.takeIf { allDone && !needsChoice && it !in state.seenDialogue }
-            val next = intro ?: catScene ?: choice ?: outro
+            val next = intro ?: catScene ?: (if (onBuild) null else choice ?: outro)
             if (next != null && built && intro == null && catScene == null) delay(if (settings.reducedMotion) 0 else 950)
             dialogueId = next
             choicePending = needsChoice && intro == null && catScene == null
@@ -92,6 +120,8 @@ fun CatHouseApp(
             }
         }
         Surface(Modifier.fillMaxSize(), color = Paper) {
+            // The root fills the whole window; full-bleed layers (welcome, dialogue, summary) paint under
+            // the status bar while every ordinary page keeps its own safe-area padding.
             Box(Modifier.fillMaxSize()) {
                 AnimatedContent(
                     targetState = screen,
@@ -99,8 +129,9 @@ fun CatHouseApp(
                     transitionSpec = { fadeIn(tween(if (settings.reducedMotion) 0 else 180)) togetherWith fadeOut(tween(if (settings.reducedMotion) 0 else 120)) },
                     label = "screen",
                 ) { route ->
-                    val contentInsets = if (route == "welcome") Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
-                    Box(Modifier.fillMaxSize().then(contentInsets)) {
+                    // Welcome pads its own bottom actions and summary pads its own card.
+                    val fullBleed = route == "welcome" || route == "summary"
+                    Box(Modifier.fillMaxSize().then(if (fullBleed) Modifier else Modifier.safeDrawingPadding())) {
                         when (route) {
                             "welcome" -> WelcomeScreen(state, settings.reducedMotion) { started = true; screen = if (state.completed) "summary" else "board" }
                             "build" -> BuildScreen(content, state, settings, onAction) { screen = it }
@@ -131,27 +162,29 @@ fun CatHouseApp(
                 }
                 if (choicePending && dialogueId == null) {
                     val options = content.dialogue.scenes.filterValues { it.day == state.day && it.kind == "choice" }
-                    AlertDialog(
+                    GameDialog(
                         onDismissRequest = {},
-                        title = { Text(if (state.day == 14) "厨房，刷成什么颜色？" else "你要走了吗？") },
-                        text = { Text(if (state.day == 14) "煤球把刷子推到你面前，等你拿主意。" else "虎子抬起头，望着门口的你。") },
-                        confirmButton = {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        title = if (state.day == 14) "厨房，刷成什么颜色？" else "你要走了吗？",
+                        content = { Text(if (state.day == 14) "煤球把刷子推到你面前，等你拿主意。" else "虎子抬起头，望着门口的你。", style = MaterialTheme.typography.bodyMedium, color = Ink) },
+                        confirm = {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 options.forEach { (id, _) ->
-                                    TextButton({ onAction(GameAction.Choose(id)) }, Modifier.testTag("choice_$id")) {
-                                        Text(when {
+                                    GamePrimaryButton(
+                                        when {
                                             id.endsWith("warm") -> "米白"
                                             id.endsWith("green") -> "豆绿"
                                             id.endsWith("stay") -> "留下来"
                                             else -> "再想想"
-                                        })
-                                    }
+                                        },
+                                        onClick = { onAction(GameAction.Choose(id)) },
+                                        modifier = Modifier.weight(1f).testTag("choice_$id"),
+                                    )
                                 }
                             }
                         },
                     )
                 }
-                AnimatedVisibility(toastVisible,
+                AnimatedVisibility(toastVisible && dialogueId == null && !choicePending,
                     Modifier.align(Alignment.Center).offset(y = (-32).dp).widthIn(max = 300.dp).fillMaxWidth().padding(horizontal = 16.dp),
                     enter = fadeIn(tween(if (settings.reducedMotion) 0 else 100)), exit = fadeOut(tween(if (settings.reducedMotion) 0 else 220))) {
                     // Passive feedback deliberately has no click/pointer handler, so it never blocks the game.

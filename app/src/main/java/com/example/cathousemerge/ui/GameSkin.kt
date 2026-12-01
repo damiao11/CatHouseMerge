@@ -4,10 +4,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -16,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -26,6 +31,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.cathousemerge.game.*
 
 internal val BoardBlue = Color(0xFF91C2D0)
@@ -66,11 +73,148 @@ internal fun GameSquareButton(icon: ImageVector, label: String, modifier: Modifi
     }
 }
 
+/** Same back square as `build_back` plus a single-line title and an optional pill on the right. */
 @Composable
-internal fun GamePrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, done: Boolean = false) {
-    GamePanel(modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick), if (done) ReadyGreen else Wood, 14.dp) {
-        Text(text, Modifier.align(Alignment.Center).padding(horizontal = 12.dp, vertical = 9.dp), color = if (done) Leaf else Ink,
-            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+internal fun GamePageHeader(title: String, onBack: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        GameSquareButton(Icons.AutoMirrored.Outlined.ArrowBack, "返回", Modifier.width(42.dp).height(48.dp), onBack)
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (trailing != null) {
+            GamePanel(radius = 24.dp) {
+                Box(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), contentAlignment = Alignment.Center) { trailing() }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun GamePrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, done: Boolean = false, enabled: Boolean = true) {
+    GamePrimaryButton(onClick, modifier, done, enabled) { color -> GameButtonLabel(text, color) }
+}
+
+/** Primary button with its own content row, e.g. a label plus a coin price. The lambda receives the text colour. */
+@Composable
+internal fun GamePrimaryButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    done: Boolean = false,
+    enabled: Boolean = true,
+    content: @Composable RowScope.(contentColor: Color) -> Unit,
+) {
+    val baseColor = when {
+        !enabled -> Line
+        done -> ReadyGreen
+        else -> Wood
+    }
+    val textColor = when {
+        !enabled -> Muted
+        done -> Leaf
+        else -> Ink
+    }
+    GameButtonSurface(onClick, modifier, enabled, baseColor) { content(textColor) }
+}
+
+@Composable
+internal fun GameSecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: ImageVector? = null,
+    textColor: Color = Ink,
+) {
+    GameSecondaryButton(onClick, modifier, enabled, textColor) { color ->
+        if (leadingIcon != null) Icon(leadingIcon, null, Modifier.size(18.dp), tint = color)
+        GameButtonLabel(text, color)
+    }
+}
+
+/** Secondary button with its own content row. The lambda receives the text colour (Muted when disabled). */
+@Composable
+internal fun GameSecondaryButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    textColor: Color = Ink,
+    content: @Composable RowScope.(contentColor: Color) -> Unit,
+) {
+    val contentColor = if (enabled) textColor else Muted
+    GameButtonSurface(onClick, modifier, enabled, CardPaper) { content(contentColor) }
+}
+
+@Composable
+private fun GameButtonSurface(onClick: () -> Unit, modifier: Modifier, enabled: Boolean, color: Color, content: @Composable RowScope.() -> Unit) {
+    GamePanel(modifier.heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick), color, 14.dp) {
+        Row(Modifier.align(Alignment.Center).padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), content = content)
+    }
+}
+
+@Composable
+internal fun GameButtonLabel(text: String, color: Color) {
+    Text(text, color = color, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+internal fun gameSwitchColors(): SwitchColors = SwitchDefaults.colors(
+    checkedThumbColor = CardPaper,
+    checkedTrackColor = Wood,
+    checkedBorderColor = DarkWood,
+    uncheckedThumbColor = CardPaper,
+    uncheckedTrackColor = Line,
+    uncheckedBorderColor = DarkWood,
+)
+
+@Composable
+internal fun gameSliderColors(): SliderColors = SliderDefaults.colors(
+    thumbColor = DarkWood,
+    activeTrackColor = Wood,
+    inactiveTrackColor = Line,
+)
+
+/**
+ * Cream panel dialog: title, scrollable body, then confirm (and optional dismiss) buttons.
+ * Pass `Modifier.fillMaxWidth()` on the buttons so both slots share the row evenly.
+ */
+@Composable
+internal fun GameDialog(
+    onDismissRequest: () -> Unit,
+    title: String,
+    content: @Composable ColumnScope.() -> Unit,
+    confirm: @Composable () -> Unit,
+    dismiss: (@Composable () -> Unit)? = null,
+    icon: (@Composable () -> Unit)? = null,
+) {
+    Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize()) {
+            // Keeping the window-filling layout bounded means long bodies scroll instead of overflowing;
+            // an explicit scrim restores the tap-outside-to-dismiss behaviour of the old dialogs.
+            Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { onDismissRequest() } })
+            Box(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 32.dp), contentAlignment = Alignment.Center) {
+                GamePanel(Modifier.widthIn(max = 420.dp).fillMaxWidth().pointerInput(Unit) { detectTapGestures { } }, radius = 20.dp) {
+                    Column(Modifier.padding(20.dp)) {
+                        if (icon != null) {
+                            Box(Modifier.fillMaxWidth().padding(bottom = 12.dp), contentAlignment = Alignment.Center) { icon() }
+                        }
+                        Text(title, style = MaterialTheme.typography.titleLarge, color = Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(12.dp))
+                        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+                        Spacer(Modifier.height(18.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (dismiss != null) {
+                                Box(Modifier.weight(1f)) { confirm() }
+                                Box(Modifier.weight(1f)) { dismiss() }
+                            } else {
+                                Box(Modifier.fillMaxWidth()) { confirm() }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

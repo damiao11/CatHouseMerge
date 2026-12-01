@@ -71,6 +71,8 @@ class UiV1MigrationTest {
         capture("board-empty-selection")
         compose.onNodeWithTag("cell_2").performClick()
         compose.onNodeWithTag("sell_selected").performClick()
+        // wood_3 is wanted by the day-3 orders, so the sale asks once before it leaves the board.
+        compose.onNodeWithTag("confirm_sell").performClick()
         compose.runOnIdle { assertEquals(446, state.coins); assertNull(state.board[2]) }
     }
 
@@ -132,7 +134,7 @@ class UiV1MigrationTest {
         val content = content(); val order = content.ordersForDay(3).first()
         var done by mutableStateOf(false)
         compose.setContent { CatTheme {
-            OrderCard(content, minimal(content).copy(delivered = if(done) setOf(order.id) else emptySet()), order, List(order.req.size) { 0 }, false, {})
+            OrderCard(content, minimal(content).copy(delivered = if(done) setOf(order.id) else emptySet()), order, List(order.req.size) { 0 }, false) {}
         } }
         compose.runOnIdle { done = true }
         order.req.forEachIndexed { index, req ->

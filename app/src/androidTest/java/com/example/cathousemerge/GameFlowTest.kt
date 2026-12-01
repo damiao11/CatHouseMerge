@@ -84,6 +84,10 @@ class GameFlowTest {
         skipDialogue()
         compose.onNodeWithTag("build_pay").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("board").fetchSemanticsNodes().isNotEmpty() }
+        // F4: the day's outro no longer interrupts the repair screen; it appears after returning
+        // to the board, so clear it here before opening the summary.
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("dialogue_skip").fetchSemanticsNodes().isNotEmpty() }
+        skipDialogue()
         compose.onNodeWithTag("summary_open").performClick()
         compose.onNodeWithTag("next_day").performClick()
         skipDialogue()
