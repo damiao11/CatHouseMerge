@@ -1,12 +1,14 @@
 package com.example.cathousemerge.ui
 
 import android.os.SystemClock
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.graphicsLayer
@@ -43,6 +47,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -59,6 +64,7 @@ import com.example.cathousemerge.game.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 @Composable
@@ -71,9 +77,13 @@ internal fun BoardScreen(
     val engine = remember(content) { GameEngine(content) }
     var selected by remember(state.day) { mutableStateOf<Int?>(null) }
     var warehouseRect by remember { mutableStateOf(Rect.Zero) }
+    var coinsRect by remember { mutableStateOf(Rect.Zero) }
     var boardRect by remember { mutableStateOf(Rect.Zero) }
     var screenOrigin by remember { mutableStateOf(Offset.Zero) }
+    var hoveringWarehouse by remember { mutableStateOf(false) }
     val dragPreview = remember { mutableStateOf<DragPreview?>(null) }
+    val boardMotion = remember { BoardMotionState() }
+    val motionScope = rememberCoroutineScope()
     val demands = remember(state.board, state.delivered, state.day, content) { engine.itemDemandFeedback(state) }
     var lastInteractionAt by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
     var generatorTaps by remember { mutableStateOf(emptyMap<Long, Long>()) }
@@ -88,16 +98,17 @@ internal fun BoardScreen(
     LaunchedEffect(ordersScroll.isScrollInProgress) {
         lastInteractionAt = SystemClock.uptimeMillis()
     }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showInfo by remember { mutableStateOf(false) }
     var newToolRect by remember { mutableStateOf(Rect.Zero) }
     var sellConfirm by remember(state.day) { mutableStateOf(false) }
-    LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
     LaunchedEffect(state.board, state.tutorialDone) {
         if (!state.tutorialDone && state.board.any { it?.kind == PieceKind.ITEM && it.level > 1 }) onAction(GameAction.TutorialComplete)
     }
     val piece = selected?.let { state.board.getOrNull(it) }
-    val countdown = ((ENERGY_INTERVAL_MS - (now - state.energyAt).coerceAtLeast(0) % ENERGY_INTERVAL_MS) / 1000).toInt()
+    val warehouseReachPx = with(LocalDensity.current) { 16.dp.toPx() }
+    val expandedWarehouseRect = remember(warehouseRect, warehouseReachPx) {
+        if (warehouseRect.width > 0f) warehouseRect.inflate(warehouseReachPx) else Rect.Zero
+    }
     BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { screenOrigin = it.boundsInRoot().topLeft }
         .pointerInput(Unit) {
             try {
@@ -132,8 +143,8 @@ internal fun BoardScreen(
                         }
                     }
                 }
-                BoardEnergy(state.energy, countdown, Modifier.weight(1.15f))
-                BoardCoins(state.coins, Modifier.weight(1f))
+                BoardEnergy(state.energy, state.energyAt, Modifier.weight(1.15f))
+                BoardCoins(state.coins, Modifier.weight(1f).onGloballyPositioned { coinsRect = it.boundsInRoot() })
                 GameSquareButton(Icons.Outlined.Pets, "猫图鉴", Modifier.width(40.dp).fillMaxHeight().testTag("almanac_open")) { onNavigate("almanac") }
                 GameSquareButton(Icons.Outlined.Settings, "设置", Modifier.width(40.dp).fillMaxHeight().testTag("settings_open")) { onNavigate("settings") }
             }
@@ -192,24 +203,75 @@ internal fun BoardScreen(
                     }
                 }
             }
-            MergeBoard(content, state.board, selected, engine.generatorCap(state.day), !motionEnabled,
-                Modifier.weight(1f).fillMaxWidth(), demands, GeneratorHints.mainChain(content, state.day), state.energy, lastInteractionAt, generatorTaps, hintsPaused,
-                onBounds = { boardRect = it }, onDragPreview = { dragPreview.value = it },
-                onAccessibleStore = { index -> onAction(GameAction.Store(index)); if (state.day >= 4 && state.warehouse.size < state.warehouseCapacity) selected = null },
+            MergeBoard(
+                content = content,
+                board = state.board,
+                day = state.day,
+                selected = selected,
+                generatorCap = engine.generatorCap(state.day),
+                reducedMotion = !motionEnabled,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                demands = demands,
+                mainChain = GeneratorHints.mainChain(content, state.day),
+                energy = state.energy,
+                lastInteractionAt = lastInteractionAt,
+                generatorTaps = generatorTaps,
+                hintsPaused = hintsPaused,
+                motion = boardMotion,
+                warehouseRect = warehouseRect,
+                expandedWarehouseRect = expandedWarehouseRect,
+                coinsRect = coinsRect,
+                onHoverWarehouse = { hoveringWarehouse = it },
+                onBounds = { boardRect = it },
+                onAccessibleStore = { index ->
+                    state.board.getOrNull(index)?.let { if (state.day >= 4 && state.warehouse.size < state.warehouseCapacity) boardMotion.recordLeaveTarget(it.uid, toCoins = false) }
+                    onAction(GameAction.Store(index))
+                    if (state.day >= 4 && state.warehouse.size < state.warehouseCapacity) selected = null
+                },
+                onDragPreview = { dragPreview.value = it },
                 onTap = { index ->
                     selected = if (selected == index && state.board[index]?.kind == PieceKind.ITEM) null else index
                     lastInteractionAt = SystemClock.uptimeMillis()
-                    state.board[index]?.takeIf { it.kind == PieceKind.GENERATOR }?.let { generator -> generatorTaps = generatorTaps + (generator.uid to lastInteractionAt); onAction(GameAction.Spawn(index)) }
-                }, onDrop = { from, to, rootPosition ->
-                    if (warehouseRect.contains(rootPosition)) {
+                    val tapped = state.board[index]
+                    if (tapped?.kind == PieceKind.GENERATOR) {
+                        boardMotion.recordGeneratorTap(index, tapped.uid)
+                        boardMotion.triggerTapRelease(tapped.uid, isGenerator = true, motionScope, motionEnabled)
+                        generatorTaps = generatorTaps + (tapped.uid to lastInteractionAt)
+                        onAction(GameAction.Spawn(index))
+                    } else if (tapped != null) {
+                        boardMotion.triggerTapRelease(tapped.uid, isGenerator = false, motionScope, motionEnabled)
+                    }
+                },
+                onDrop = { from, to, rootPosition ->
+                    hoveringWarehouse = false
+                    val inWarehouse = warehouseRect.contains(rootPosition) ||
+                        (to == null && expandedWarehouseRect.contains(rootPosition))
+                    val dragged = state.board.getOrNull(from)
+                    val cellPx = if (boardRect.width > 0f) boardRect.width / BOARD_COLS else 0f
+                    if (inWarehouse) {
+                        if (dragged != null && state.day >= 4 && state.warehouse.size < state.warehouseCapacity) {
+                            boardMotion.recordLeaveTarget(dragged.uid, toCoins = false)
+                        } else if (dragged != null) {
+                            boardMotion.triggerInvalidDrop(dragged.uid, from, rootPosition - boardRect.topLeft, cellPx, motionScope, motionEnabled)
+                        }
                         onAction(GameAction.Store(from))
                         selected = if (state.day >= 4 && state.warehouse.size < state.warehouseCapacity) null else from
                     } else if (to != null && from != to) {
+                        if (dragged != null) {
+                            if (engine.canMove(state, from, to)) {
+                                boardMotion.recordLanding(dragged.uid, rootPosition - boardRect.topLeft, from, to)
+                            } else {
+                                boardMotion.triggerInvalidDrop(dragged.uid, from, rootPosition - boardRect.topLeft, cellPx, motionScope, motionEnabled)
+                            }
+                        }
                         onAction(GameAction.Move(from, to))
                         // Keep the frame on the source when the engine is going to reject the drop.
                         selected = if (engine.canMove(state, from, to)) to else from
+                    } else if (dragged != null) {
+                        boardMotion.triggerInvalidDrop(dragged.uid, from, rootPosition - boardRect.topLeft, cellPx, motionScope, motionEnabled)
                     }
-                })
+                },
+            )
             Row(Modifier.fillMaxWidth().height(footerHeight).testTag("board_footer"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val canBuild = !state.completed && state.day !in state.builtDays && state.coins >= content.day(state.day).build.cost
                 FooterEntrance(Icons.Outlined.Home, "修缮", Modifier.width(48.dp).fillMaxHeight().testTag("build_open"),
@@ -240,7 +302,11 @@ internal fun BoardScreen(
                                 Box(Modifier.size(48.dp).testTag("sell_selected").clickable(interactionSource = sellInteraction, indication = null) {
                                     // Order materials ask once before they leave the board; everything else sells straight away.
                                     if (piece.itemId in demands) sellConfirm = true
-                                    else { selected?.let { onAction(GameAction.Sell(it)) }; selected = null }
+                                    else {
+                                        boardMotion.recordLeaveTarget(piece.uid, toCoins = true)
+                                        selected?.let { onAction(GameAction.Sell(it)) }
+                                        selected = null
+                                    }
                                 }, contentAlignment = Alignment.Center) {
                                     GamePanel(Modifier.size(42.dp), ReadyGreen, 11.dp, interactionSource = sellInteraction) {
                                         GameCoinIcon(Modifier.align(Alignment.TopStart).padding(2.dp), size = 24.dp)
@@ -251,8 +317,20 @@ internal fun BoardScreen(
                         }
                     }
                 }
-                FooterEntrance(Icons.Outlined.Inventory2, "仓库", Modifier.width(48.dp).fillMaxHeight().testTag("warehouse_open").onGloballyPositioned { warehouseRect = it.boundsInRoot() },
-                    subtitle = if (state.day < 4) "第4天开放" else "${state.warehouse.size}/${state.warehouseCapacity}", locked = state.day < 4) { onNavigate("warehouse") }
+                val warehouseHoverScale by animateFloatAsState(
+                    targetValue = if (hoveringWarehouse && motionEnabled) 1.1f else 1f,
+                    animationSpec = if (motionEnabled) Motion.jellyX(Motion.NORMAL) else tween(0),
+                    label = "warehouseHover",
+                )
+                FooterEntrance(
+                    if (hoveringWarehouse) Icons.Filled.Inventory2 else Icons.Outlined.Inventory2,
+                    "仓库",
+                    Modifier.width(48.dp).fillMaxHeight().testTag("warehouse_open")
+                        .onGloballyPositioned { warehouseRect = it.boundsInRoot() }
+                        .graphicsLayer { scaleX = warehouseHoverScale; scaleY = warehouseHoverScale },
+                    subtitle = if (state.day < 4) "第4天开放" else "${state.warehouse.size}/${state.warehouseCapacity}",
+                    locked = state.day < 4,
+                ) { onNavigate("warehouse") }
             }
         }
         if (!state.tutorialDone && state.day == 1) {
@@ -267,6 +345,7 @@ internal fun BoardScreen(
                 content = { Text("${pieceName(piece, content)} ${piece.level}级正被订单需要，确定卖出吗？", style = MaterialTheme.typography.bodyMedium, color = Ink) },
                 confirm = {
                     GamePrimaryButton("卖出 · ${price}金币", {
+                        boardMotion.recordLeaveTarget(piece.uid, toCoins = true)
                         selected?.let { onAction(GameAction.Sell(it)) }
                         selected = null
                         sellConfirm = false
@@ -316,8 +395,17 @@ private fun FooterEntrance(icon: androidx.compose.ui.graphics.vector.ImageVector
 }
 
 @Composable
-private fun BoardEnergy(energy: Int, countdown: Int, modifier: Modifier) {
+private fun BoardEnergy(energy: Int, energyAt: Long, modifier: Modifier) {
     var expanded by remember { mutableStateOf(false) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(energy, energyAt) {
+        if (energy >= MAX_ENERGY) return@LaunchedEffect
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+    val countdown = if (energy >= MAX_ENERGY) 0 else ((ENERGY_INTERVAL_MS - (now - energyAt).coerceAtLeast(0) % ENERGY_INTERVAL_MS) / 1000).toInt()
     Box(modifier) {
         GamePanel(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { expanded = true }.semantics { contentDescription = "体力 $energy，下一点恢复倒计时 $countdown 秒" }, radius = 24.dp) {
             Row(Modifier.fillMaxWidth().padding(start = 3.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -362,17 +450,25 @@ private fun NewToolCard(bubble: List<Piece>, boardRect: Rect, onBounds: (Rect) -
                         val down = awaitFirstDown()
                         val start = down.position
                         var moved = false
+                        var lastX = start.x
+                        var lastTimeMs = down.uptimeMillis
+                        var vx = 0f
                         try {
                             while (true) {
                                 val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                                 // Canceled gestures arrive consumed and must never become a tap or drop.
                                 if (change.isConsumed) break
                                 val position = change.position
+                                val dt = (change.uptimeMillis - lastTimeMs).coerceAtLeast(8L)
+                                val instVx = (position.x - lastX) / (dt / 1000f)
+                                vx = if (dt > 60L) 0f else vx * 0.5f + instVx * 0.5f
+                                lastX = position.x
+                                lastTimeMs = change.uptimeMillis
                                 if ((position - start).getDistance() > 12.dp.toPx()) moved = true
                                 if (moved) {
                                     pickedUp = true
                                     change.consume()
-                                    latestPreview(DragPreview(tool, origin + position, 44.dp))
+                                    latestPreview(DragPreview(tool, origin + position, 44.dp, vx))
                                 }
                                 if (!change.pressed) {
                                     if (!moved) latestAction(GameAction.TakeBubble(tool.uid))
@@ -403,6 +499,7 @@ private fun NewToolCard(bubble: List<Piece>, boardRect: Rect, onBounds: (Rect) -
 private fun MergeBoard(
     content: GameContent,
     board: List<Piece?>,
+    day: Int,
     selected: Int?,
     generatorCap: Int,
     reducedMotion: Boolean,
@@ -413,13 +510,22 @@ private fun MergeBoard(
     lastInteractionAt: Long,
     generatorTaps: Map<Long, Long>,
     hintsPaused: Boolean,
+    motion: BoardMotionState,
+    warehouseRect: Rect,
+    expandedWarehouseRect: Rect,
+    coinsRect: Rect,
+    onHoverWarehouse: (Boolean) -> Unit,
     onBounds: (Rect) -> Unit,
     onAccessibleStore: (Int) -> Unit,
     onDragPreview: (DragPreview?) -> Unit,
     onTap: (Int) -> Unit,
     onDrop: (Int, Int?, Offset) -> Unit,
 ) {
+    val motionEnabled = !reducedMotion
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     var dragFrom by remember { mutableStateOf<Int?>(null) }
+    var rawHoverCell by remember { mutableStateOf<Int?>(null) }
     var origin by remember { mutableStateOf(Offset.Zero) }
     val currentBoard by rememberUpdatedState(board)
     val currentTap by rememberUpdatedState(onTap)
@@ -428,7 +534,24 @@ private fun MergeBoard(
     val currentPreview by rememberUpdatedState(onDragPreview)
     val latestInteractionAt by rememberUpdatedState(lastInteractionAt)
     val latestGeneratorTaps by rememberUpdatedState(generatorTaps)
-    // Read in the draw phase below, so the 16ms glow cadence never recomposes the board.
+    val latestWarehouseRect by rememberUpdatedState(warehouseRect)
+    val latestExpandedWarehouseRect by rememberUpdatedState(expandedWarehouseRect)
+    val latestHoverWarehouse by rememberUpdatedState(onHoverWarehouse)
+    val latestMotionEnabled by rememberUpdatedState(motionEnabled)
+
+    LaunchedEffect(rawHoverCell, dragFrom, motionEnabled) {
+        val target = rawHoverCell
+        if (target == null || dragFrom == null) {
+            motion.settledHoverCell = null
+        } else if (!motionEnabled) {
+            motion.settledHoverCell = target
+        } else {
+            delay(120)
+            motion.settledHoverCell = target
+        }
+    }
+
+    // Read in the draw phase below, so the frame-clock glow cadence never recomposes the board.
     val hintState = produceState<GeneratorHint?>(null, board, mainChain, energy, hintsPaused, reducedMotion) {
         if (board.none { it?.kind == PieceKind.GENERATOR }) { value = null; return@produceState }
         while (true) {
@@ -437,8 +560,11 @@ private fun MergeBoard(
             value = next
             val animating = next != null && !reducedMotion && next.phase != GeneratorHintPhase.NO_ENERGY &&
                 (next.phase == GeneratorHintPhase.BADGE || next.scale != 1f)
-            // Animate the active glow & scale cycle at frame cadence; steady states poll at 100ms.
-            delay(if (hintsPaused) 250 else if (animating) 16 else 100)
+            if (animating) {
+                withFrameMillis { }
+            } else {
+                delay(if (hintsPaused) 250 else 100)
+            }
         }
     }
     // Cells observe only the hint identity and phase; the per-frame scale/alpha are read while drawing.
@@ -446,8 +572,40 @@ private fun MergeBoard(
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val rim = 10.dp
         val cell = minOf(56.dp, (maxWidth - rim * 2) / BOARD_COLS, (maxHeight - rim * 2) / BOARD_ROWS).coerceAtLeast(1.dp)
-        val cellPx = with(LocalDensity.current) { cell.toPx() }
+        val cellPx = with(density) { cell.toPx() }
         val dragPiece = dragFrom?.let { board.getOrNull(it) }
+        val driftDistPx = with(density) { 12.dp.toPx() }
+        val boardCenterRoot = remember(origin, cellPx) {
+            Offset(origin.x + cellPx * BOARD_COLS / 2f, origin.y + cellPx * BOARD_ROWS / 2f)
+        }
+        val warehouseDrift = remember(warehouseRect, boardCenterRoot, driftDistPx) {
+            val dir = warehouseRect.center - boardCenterRoot
+            val len = hypot(dir.x, dir.y).coerceAtLeast(1f)
+            Offset(dir.x / len * driftDistPx, dir.y / len * driftDistPx)
+        }
+        val coinsDrift = remember(coinsRect, boardCenterRoot, driftDistPx) {
+            val dir = coinsRect.center - boardCenterRoot
+            val len = hypot(dir.x, dir.y).coerceAtLeast(1f)
+            Offset(dir.x / len * driftDistPx, dir.y / len * driftDistPx)
+        }
+
+        val diffEvents = remember(board, day, cellPx, motionEnabled) {
+            motion.syncBoard(board, day, cellPx, warehouseDrift, coinsDrift, motionEnabled)
+        }
+        LaunchedEffect(board, day, cellPx, motionEnabled) {
+            motion.runDiffEvents(diffEvents, board, cellPx, density)
+        }
+
+        val hasActiveFx = motion.fxGroups.isNotEmpty() || motion.mergeGhosts.isNotEmpty() || motion.leavingPieces.isNotEmpty()
+        LaunchedEffect(hasActiveFx, motionEnabled) {
+            if (!hasActiveFx || !motionEnabled) return@LaunchedEffect
+            while (motion.fxGroups.isNotEmpty() || motion.mergeGhosts.isNotEmpty() || motion.leavingPieces.isNotEmpty()) {
+                withFrameMillis {
+                    motion.pruneExpiredFx(SystemClock.uptimeMillis())
+                }
+            }
+        }
+
         Box(Modifier.size(cell * BOARD_COLS + rim * 2, cell * BOARD_ROWS + rim * 2)
             .clip(RoundedCornerShape(20.dp)).background(BoardBlue).border(2.dp, DarkWood, RoundedCornerShape(20.dp)).testTag("workshop_tray"), contentAlignment = Alignment.Center) {
             Box(
@@ -464,26 +622,59 @@ private fun MergeBoard(
                             val from = hit(down.position) ?: return@awaitEachGesture
                             val start = down.position
                             var dragging = false
+                            var lastX = start.x
+                            var lastTimeMs = down.uptimeMillis
+                            var vx = 0f
+                            if (currentBoard.getOrNull(from) != null) {
+                                motion.pressedCell = from
+                            }
                             try {
                                 while (true) {
                                     val event = awaitPointerEvent()
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                     if (change.isConsumed) break
+                                    val dt = (change.uptimeMillis - lastTimeMs).coerceAtLeast(8L)
+                                    val instVx = (change.position.x - lastX) / (dt / 1000f)
+                                    vx = if (dt > 60L) 0f else vx * 0.5f + instVx * 0.5f
+                                    lastX = change.position.x
+                                    lastTimeMs = change.uptimeMillis
                                     if (!dragging && currentBoard.getOrNull(from) != null && (change.position - start).getDistance() >= 8.dp.toPx()) {
                                         dragging = true
                                         dragFrom = from
+                                        motion.pressedCell = null
+                                        currentBoard.getOrNull(from)?.let { motion.onDragBeginImmediate(it.uid, scope) }
                                     }
                                     if (dragging) {
                                         change.consume()
-                                        currentBoard.getOrNull(from)?.let { currentPreview(DragPreview(it, origin + change.position, cell)) }
+                                        val rootPos = origin + change.position
+                                        val toCell = hit(change.position)
+                                        rawHoverCell = toCell
+                                        val overWh = latestWarehouseRect.width > 0f &&
+                                            (latestWarehouseRect.contains(rootPos) || (toCell == null && latestExpandedWarehouseRect.contains(rootPos)))
+                                        latestHoverWarehouse(overWh)
+                                        currentBoard.getOrNull(from)?.let { currentPreview(DragPreview(it, rootPos, cell, vx)) }
                                     }
                                     if (!change.pressed) {
+                                        motion.pressedCell = null
+                                        rawHoverCell = null
+                                        latestHoverWarehouse(false)
                                         if (dragging) currentDrop(from, hit(change.position), origin + change.position)
-                                        else currentTap(from)
+                                        else {
+                                            if (latestMotionEnabled) {
+                                                // Tapping is also immediately dispatched inside currentTap
+                                            }
+                                            currentTap(from)
+                                        }
                                         break
                                     }
                                 }
-                            } finally { dragFrom = null; currentPreview(null) }
+                            } finally {
+                                dragFrom = null
+                                rawHoverCell = null
+                                motion.pressedCell = null
+                                latestHoverWarehouse(false)
+                                currentPreview(null)
+                            }
                         }
                     },
             ) {
@@ -491,14 +682,45 @@ private fun MergeBoard(
                     val maxLevel = if (it.kind == PieceKind.GENERATOR) generatorCap else content.chainById[it.chain]?.itemIds?.size ?: it.level
                     it.level < maxLevel
                 } == true
+
+                // Layer 1: CellLayer (clipped cells, semantics, testTag "cell_i")
                 board.forEachIndexed { index, piece ->
                     val same = canMerge && piece != null && piece.kind == dragPiece.kind && piece.chain == dragPiece.chain && piece.level == dragPiece.level && index != dragFrom
                     val demand = piece?.takeIf { it.kind == PieceKind.ITEM }?.let { demands[it.itemId] }
-                    val tint = if (index == selected) SelectionYellow else if (same) Leaf else BoardCell
+                    val isHoveredRaw = dragFrom != null && rawHoverCell == index && index != dragFrom
+                    val isHoveredSettled = dragFrom != null && motion.settledHoverCell == index && index != dragFrom
+                    val isInvalidHover = isHoveredRaw && piece != null && !same
+                    val isMergeHover = isHoveredSettled && same
+                    val isEmptyHover = isHoveredRaw && piece == null
+
+                    val greenAlpha by animateFloatAsState(
+                        targetValue = if (same) 1f else 0f,
+                        animationSpec = if (motionEnabled) Motion.glide(Motion.QUICK) else tween(0),
+                        label = "mergeGreen",
+                    )
+                    val bgColor = when {
+                        index == selected -> Color(0xFFFFF0BD)
+                        isInvalidHover -> ErrorInk.copy(alpha = 0.30f)
+                        isMergeHover -> SelectionYellow.copy(alpha = 0.25f)
+                        piece?.kind == PieceKind.GENERATOR -> Color(0xFFF3EED2)
+                        else -> BoardCell
+                    }
+                    val borderWidth = when {
+                        index == selected -> 2.dp
+                        isMergeHover || isEmptyHover -> 3.dp
+                        greenAlpha > 0.01f -> 2.dp
+                        else -> 0.dp
+                    }
+                    val borderColor = when {
+                        index == selected || isMergeHover || isEmptyHover -> SelectionYellow
+                        greenAlpha > 0.01f -> Leaf.copy(alpha = greenAlpha)
+                        else -> BoardCell
+                    }
+
                     Box(
                         Modifier.offset(x = cell * (index % BOARD_COLS), y = cell * (index / BOARD_COLS)).size(cell).padding(1.dp)
-                            .clip(RoundedCornerShape(10.dp)).background(if (index == selected) Color(0xFFFFF0BD) else if (piece?.kind == PieceKind.GENERATOR) Color(0xFFF3EED2) else BoardCell)
-                            .border(if (same || index == selected) 2.dp else 0.dp, tint, RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(10.dp)).background(bgColor)
+                            .border(borderWidth, borderColor, RoundedCornerShape(10.dp))
                             .testTag("cell_$index")
                             .semantics {
                                 contentDescription = piece?.let { "${pieceName(it, content)} ${it.level}级 第${index + 1}格" } ?: "空格 ${index + 1}"
@@ -510,20 +732,132 @@ private fun MergeBoard(
                                 if (piece != null) customActions = listOf(CustomAccessibilityAction("存入仓库") { currentStore(index); true })
                                 onClick { onTap(index); true }
                             },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (piece != null) {
-                            key(piece.uid, piece.level) {
-                                var entered by remember { mutableStateOf(reducedMotion) }
-                                LaunchedEffect(Unit) { entered = true }
-                                val scale by animateFloatAsState(if (entered) 1f else 0.72f, tween(if (reducedMotion) 0 else 180), label = "pieceAppear")
-                                GameImage(piece.asset, null, Modifier.fillMaxSize().padding(if (piece.kind == PieceKind.ITEM) 2.dp else 0.dp)
-                                    .graphicsLayer {
-                                        val cue = hintState.value?.takeIf { !hintsPaused && it.uid == piece.uid }?.scale ?: 1f
-                                        scaleX = scale * cue
-                                        scaleY = scale * cue
+                    )
+                }
+
+                // Layer 2: PieceLayer (unclipped, keyed by piece.uid, zero node semantics on piece wrappers)
+                motion.mergeGhosts.forEach { ghost ->
+                    key("ghost_${ghost.id}") {
+                        val col = ghost.targetCell % BOARD_COLS
+                        val row = ghost.targetCell / BOARD_COLS
+                        GameImage(
+                            ghost.asset,
+                            null,
+                            Modifier
+                                .offset {
+                                    val t = ((motion.fxFrameTimeMs - ghost.startTimeMs).toFloat() / MERGE_DELAY_MS).coerceIn(0f, 1f)
+                                    val eased = Motion.glideEase(t)
+                                    val ox = if (ghost.isTarget) 0f else ghost.startOffset.x * (1f - eased)
+                                    val oy = if (ghost.isTarget) 0f else ghost.startOffset.y * (1f - eased)
+                                    IntOffset((col * cellPx + ox).roundToInt(), (row * cellPx + oy).roundToInt())
+                                }
+                                .size(cell)
+                                .padding(1.dp)
+                                .padding(if (ghost.isItem) 2.dp else 0.dp)
+                                .graphicsLayer {
+                                    val t = ((motion.fxFrameTimeMs - ghost.startTimeMs).toFloat() / MERGE_DELAY_MS).coerceIn(0f, 1f)
+                                    val s = 1f - 0.15f * Motion.glideEase(t)
+                                    scaleX = s
+                                    scaleY = s
+                                }
+                                .clearAndSetSemantics { },
+                        )
+                    }
+                }
+
+                motion.leavingPieces.forEach { leave ->
+                    key("leave_${leave.id}") {
+                        val col = leave.cell % BOARD_COLS
+                        val row = leave.cell / BOARD_COLS
+                        GameImage(
+                            leave.asset,
+                            null,
+                            Modifier
+                                .offset {
+                                    val t = ((motion.fxFrameTimeMs - leave.startTimeMs).toFloat() / LEAVE_DURATION_MS).coerceIn(0f, 1f)
+                                    val eased = Motion.glideEase(t)
+                                    IntOffset((col * cellPx + leave.driftPx.x * eased).roundToInt(), (row * cellPx + leave.driftPx.y * eased).roundToInt())
+                                }
+                                .size(cell)
+                                .padding(1.dp)
+                                .padding(if (leave.isItem) 2.dp else 0.dp)
+                                .graphicsLayer {
+                                    val t = ((motion.fxFrameTimeMs - leave.startTimeMs).toFloat() / LEAVE_DURATION_MS).coerceIn(0f, 1f)
+                                    val eased = Motion.glideEase(t)
+                                    val s = 1f - 0.4f * eased
+                                    scaleX = s
+                                    scaleY = s
+                                    alpha = (1f - eased).coerceIn(0f, 1f)
+                                }
+                                .clearAndSetSemantics { },
+                        )
+                    }
+                }
+
+                board.forEachIndexed { index, piece ->
+                    if (piece != null) {
+                        key(piece.uid) {
+                            val ps = motion.stateFor(piece.uid)
+                            val same = canMerge && piece.kind == dragPiece.kind && piece.chain == dragPiece.chain && piece.level == dragPiece.level && index != dragFrom
+                            val demand = piece.takeIf { it.kind == PieceKind.ITEM }?.let { demands[it.itemId] }
+                            val isPressed = motion.pressedCell == index
+                            val isDraggedSource = dragFrom == index
+                            val isHoveredTarget = same && motion.settledHoverCell == index
+
+                            LaunchedEffect(isPressed, motionEnabled) {
+                                if (!motionEnabled) {
+                                    ps.pressScale.snapTo(1f)
+                                    ps.pressLiftY.snapTo(0f)
+                                } else if (isPressed) {
+                                    launch { ps.pressScale.animateTo(1.12f, Motion.settle(Motion.QUICK)) }
+                                    launch { ps.pressLiftY.animateTo(with(density) { (-2).dp.toPx() }, Motion.settle(Motion.QUICK)) }
+                                } else {
+                                    launch { ps.pressScale.animateTo(1f, Motion.settle(Motion.QUICK)) }
+                                    launch { ps.pressLiftY.animateTo(0f, Motion.settle(Motion.QUICK)) }
+                                }
+                            }
+                            LaunchedEffect(isDraggedSource, motionEnabled) {
+                                val target = if (isDraggedSource) 0.2f else 1f
+                                if (motionEnabled) ps.dragOrigAlpha.animateTo(target, Motion.glide(Motion.QUICK))
+                                else ps.dragOrigAlpha.snapTo(target)
+                            }
+                            LaunchedEffect(isHoveredTarget, motionEnabled) {
+                                val target = if (isHoveredTarget && motionEnabled) 1.1f else 1f
+                                if (motionEnabled) ps.hoverScale.animateTo(target, Motion.jellyX(Motion.NORMAL))
+                                else ps.hoverScale.snapTo(target)
+                            }
+                            val mergeCueScale by animateFloatAsState(
+                                targetValue = if (same && !isHoveredTarget && motionEnabled) 1.04f else 1f,
+                                animationSpec = if (motionEnabled) Motion.glide(Motion.QUICK) else tween(0),
+                                label = "mergeCueScale",
+                            )
+
+                            Box(
+                                Modifier
+                                    .offset {
+                                        IntOffset(
+                                            ((index % BOARD_COLS) * cellPx).roundToInt(),
+                                            ((index / BOARD_COLS) * cellPx).roundToInt(),
+                                        )
                                     }
-                                    .alpha(if (dragFrom == index) 0.2f else 1f))
+                                    .size(cell)
+                                    .padding(1.dp)
+                                    .graphicsLayer {
+                                        val ox = (if (ps.hasSyncMove) ps.syncOffsetX else ps.offsetX.value) + ps.neighborOffsetX.value + ps.shakeX.value
+                                        val oy = (if (ps.hasSyncMove) ps.syncOffsetY else ps.offsetY.value) + ps.neighborOffsetY.value + ps.pressLiftY.value
+                                        val cue = hintState.value?.takeIf { !hintsPaused && it.uid == piece.uid }?.scale ?: 1f
+                                        val syBase = if (ps.useSyncScaleY) ps.syncScaleY else ps.jelly.y.value
+                                        val mult = ps.pressScale.value * ps.hoverScale.value * ps.neighborScale.value * cue * mergeCueScale
+                                        translationX = ox
+                                        translationY = oy
+                                        scaleX = ps.jelly.x.value * mult
+                                        scaleY = syBase * mult
+                                        alpha = (if (ps.forceVisible) 1f else ps.alpha.value) * ps.dragOrigAlpha.value
+                                        transformOrigin = TransformOrigin(0.5f, 0.9f)
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                GameImage(piece.asset, null, Modifier.fillMaxSize().padding(if (piece.kind == PieceKind.ITEM) 2.dp else 0.dp))
                                 if (piece.kind == PieceKind.GENERATOR) {
                                     val badgePhase = hintKey?.takeIf { it.first == piece.uid }?.second
                                     if (badgePhase != null && badgePhase != GeneratorHintPhase.WAITING && dragFrom != index) {
@@ -554,12 +888,20 @@ private fun MergeBoard(
                         }
                     }
                 }
+
+                // Layer 3: FxLayer (single Canvas, zero semantics, zero pointer input)
+                Canvas(Modifier.matchParentSize()) {
+                    val nowMs = motion.fxFrameTimeMs
+                    for (group in motion.fxGroups) {
+                        drawMergeFx(group, nowMs)
+                    }
+                }
             }
         }
     }
 }
 
-private data class DragPreview(val piece: Piece, val position: Offset, val size: Dp)
+private data class DragPreview(val piece: Piece, val position: Offset, val size: Dp, val velocityX: Float = 0f)
 
 /**
  * Day-one guidance is derived from the current state, so nothing new is persisted. The order of the
@@ -644,11 +986,37 @@ private fun TutorialOverlay(guide: TutorialGuide, boardRect: Rect, bubbleRect: R
 @Composable
 private fun DragPreviewOverlay(preview: State<DragPreview?>, screenOrigin: Offset) {
     val drag = preview.value ?: return
-    val halfSize = with(LocalDensity.current) { drag.size.toPx() / 2 }
+    val motionEnabled = LocalMotionEnabled.current
+    val density = LocalDensity.current
+    val halfSize = with(density) { drag.size.toPx() / 2 }
+    val scale = remember(drag.piece.uid) { Animatable(if (motionEnabled) 1f else 1.15f) }
+    val tilt = remember(drag.piece.uid) { Animatable(0f) }
+    LaunchedEffect(drag.piece.uid, motionEnabled) {
+        if (motionEnabled) scale.animateTo(1.15f, Motion.jellyX(Motion.PANEL))
+        else scale.snapTo(1.15f)
+    }
+    LaunchedEffect(drag.velocityX, motionEnabled) {
+        if (!motionEnabled) {
+            tilt.snapTo(0f)
+        } else {
+            val vxDp = with(density) { drag.velocityX.toDp().value }
+            val targetTilt = (vxDp * 0.02f).coerceIn(-10f, 10f)
+            tilt.animateTo(targetTilt, Motion.settle(Motion.NORMAL))
+            if (targetTilt != 0f) {
+                delay(60)
+                tilt.animateTo(0f, Motion.settle(Motion.NORMAL))
+            }
+        }
+    }
     GameImage(
         drag.piece.asset,
         null,
         Modifier.offset { IntOffset((drag.position.x - screenOrigin.x - halfSize).roundToInt(), (drag.position.y - screenOrigin.y - halfSize).roundToInt()) }
-            .size(drag.size).graphicsLayer { scaleX = 1.15f; scaleY = 1.15f },
+            .size(drag.size)
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+                rotationZ = tilt.value
+            },
     )
 }

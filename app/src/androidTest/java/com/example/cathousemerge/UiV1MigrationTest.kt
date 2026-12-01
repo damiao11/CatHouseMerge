@@ -224,13 +224,13 @@ class UiV1MigrationTest {
             assertTrue((toast.center.y-root.top)/root.height in .35f..55f/100)
             // Android scheduling under emulator load is not a reliable stopwatch. Verify the configured
             // hold exactly, then independently verify the real overlay and its eventual dismissal.
-            compose.waitUntil(10000) { compose.onAllNodesWithTag("game_toast").fetchSemanticsNodes().isEmpty() }
+            compose.waitUntil(30_000) { compose.onAllNodesWithTag("game_toast").fetchSemanticsNodes().isEmpty() }
             compose.runOnIdle { assertNull(message) }
         }
         compose.runOnIdle { effect = null; message = "仓库第4天开放"; id++ }
         compose.onNodeWithTag("game_toast").assertIsDisplayed()
         assertEquals(2400L, gameMessageHoldMillis(null))
-        compose.waitUntil(10000) { compose.onAllNodesWithTag("game_toast").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(30_000) { compose.onAllNodesWithTag("game_toast").fetchSemanticsNodes().isEmpty() }
         compose.runOnIdle { assertNull(message) }
     }
 }
