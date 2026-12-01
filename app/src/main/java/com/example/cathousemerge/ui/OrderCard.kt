@@ -3,12 +3,14 @@ package com.example.cathousemerge.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -102,9 +104,17 @@ internal fun OrderCard(
                 }
             }
             Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val deliverInteraction = remember { MutableInteractionSource() }
                 Box(Modifier.fillMaxWidth().height(44.dp)
-                    .clickable(enabled = !done, role = Role.Button, onClick = onClick).testTag("deliver_${order.id}")) {
-                    GamePanel(Modifier.fillMaxSize(), if (ready && !done) ReadyGreen else if (done) DemandSatisfied else DemandPending, 11.dp) {
+                    .clickable(interactionSource = deliverInteraction, indication = null, enabled = !done, role = Role.Button, onClick = onClick)
+                    .testTag("deliver_${order.id}")) {
+                    GamePanel(
+                        Modifier.fillMaxSize(),
+                        color = if (ready && !done) ReadyGreen else if (done) DemandSatisfied else DemandPending,
+                        radius = 11.dp,
+                        interactionSource = deliverInteraction,
+                        pressEnabled = !done,
+                    ) {
                         Text(if (done) "已交付" else "交付", Modifier.align(Alignment.Center), fontSize = 12.sp, lineHeight = 16.sp,
                             color = if (ready || done) Leaf else Muted, fontWeight = FontWeight.Bold)
                     }

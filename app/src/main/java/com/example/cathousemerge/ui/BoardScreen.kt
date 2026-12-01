@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -65,6 +66,8 @@ internal fun BoardScreen(
     content: GameContent, state: GameState, settings: GameSettings,
     onAction: (GameAction) -> Unit, onNavigate: (String) -> Unit, onDebug: () -> Unit,
 ) {
+    ProvideMotion(settings) {
+    val motionEnabled = LocalMotionEnabled.current
     val engine = remember(content) { GameEngine(content) }
     var selected by remember(state.day) { mutableStateOf<Int?>(null) }
     var warehouseRect by remember { mutableStateOf(Rect.Zero) }
@@ -165,7 +168,8 @@ internal fun BoardScreen(
                         LazyRow(Modifier.fillMaxSize().testTag("orders"), state = ordersScroll, contentPadding = PaddingValues(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
                             if (state.bubble.isNotEmpty()) item(key = "tools") { NewToolCard(state.bubble, boardRect, { newToolRect = it }, onAction) { dragPreview.value = it } }
                             if (engine.canAdvance(state)) item(key = "advance") {
-                                GamePanel(Modifier.width(156.dp).height(104.dp).testTag("summary_open").clickable { onNavigate("summary") }, color = DemandSatisfied) {
+                                val summaryInteraction = remember { MutableInteractionSource() }
+                                GamePanel(Modifier.width(156.dp).height(104.dp).testTag("summary_open").clickable(interactionSource = summaryInteraction, indication = null) { onNavigate("summary") }, color = DemandSatisfied, interactionSource = summaryInteraction) {
                                     Column(Modifier.align(Alignment.Center).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                         Icon(Icons.Outlined.CheckCircle, null, Modifier.size(24.dp), tint = Leaf)
                                         Text(if (state.day == 24) "看看新家" else "结束这一天", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Leaf)
@@ -179,15 +183,16 @@ internal fun BoardScreen(
                         }
                         // The hint sits in the vertical middle so it never covers the deliver button or the reward.
                         if (canScrollForward) {
+                            val hintInteraction = remember { MutableInteractionSource() }
                             GamePanel(Modifier.align(Alignment.CenterEnd).size(28.dp).testTag("orders_scroll_hint")
-                                .clickable { scope.launch { ordersScroll.animateScrollToItem((ordersScroll.firstVisibleItemIndex + 1).coerceAtMost(lastIndex)) } }, radius = 14.dp) {
+                                .clickable(interactionSource = hintInteraction, indication = null) { scope.launch { ordersScroll.animateScrollToItem((ordersScroll.firstVisibleItemIndex + 1).coerceAtMost(lastIndex)) } }, radius = 14.dp, interactionSource = hintInteraction) {
                                 Icon(Icons.Outlined.ChevronRight, "更多订单", Modifier.align(Alignment.Center).size(18.dp), tint = DarkWood)
                             }
                         }
                     }
                 }
             }
-            MergeBoard(content, state.board, selected, engine.generatorCap(state.day), settings.reducedMotion,
+            MergeBoard(content, state.board, selected, engine.generatorCap(state.day), !motionEnabled,
                 Modifier.weight(1f).fillMaxWidth(), demands, GeneratorHints.mainChain(content, state.day), state.energy, lastInteractionAt, generatorTaps, hintsPaused,
                 onBounds = { boardRect = it }, onDragPreview = { dragPreview.value = it },
                 onAccessibleStore = { index -> onAction(GameAction.Store(index)); if (state.day >= 4 && state.warehouse.size < state.warehouseCapacity) selected = null },
@@ -208,7 +213,7 @@ internal fun BoardScreen(
             Row(Modifier.fillMaxWidth().height(footerHeight).testTag("board_footer"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val canBuild = !state.completed && state.day !in state.builtDays && state.coins >= content.day(state.day).build.cost
                 FooterEntrance(Icons.Outlined.Home, "修缮", Modifier.width(48.dp).fillMaxHeight().testTag("build_open"),
-                    badge = canBuild, reducedMotion = settings.reducedMotion, stateDescription = if (canBuild) "可以修缮" else null) { onNavigate(if (state.completed) "summary" else "build") }
+                    badge = canBuild, reducedMotion = !motionEnabled, stateDescription = if (canBuild) "可以修缮" else null) { onNavigate(if (state.completed) "summary" else "build") }
                 BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().testTag("board_action_slot")) {
                     // Selling unlocks on day 2; only then does the column reserve its 54dp.
                     val sellVisible = state.day >= 2 && piece?.kind == PieceKind.ITEM
@@ -229,14 +234,15 @@ internal fun BoardScreen(
                         }
                         if (sellVisible && piece != null) {
                             val price = (content.itemById[piece.itemId]?.value?.div(2) ?: 1).coerceAtLeast(1)
+                            val sellInteraction = remember { MutableInteractionSource() }
                             Column(Modifier.align(Alignment.CenterEnd).padding(end = 5.dp).width(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("出售", Modifier.testTag("sell_label"), fontSize = 10.sp, lineHeight = 14.sp, color = Muted, fontWeight = FontWeight.Bold)
-                                Box(Modifier.size(48.dp).testTag("sell_selected").clickable {
+                                Box(Modifier.size(48.dp).testTag("sell_selected").clickable(interactionSource = sellInteraction, indication = null) {
                                     // Order materials ask once before they leave the board; everything else sells straight away.
                                     if (piece.itemId in demands) sellConfirm = true
                                     else { selected?.let { onAction(GameAction.Sell(it)) }; selected = null }
                                 }, contentAlignment = Alignment.Center) {
-                                    GamePanel(Modifier.size(42.dp), ReadyGreen, 11.dp) {
+                                    GamePanel(Modifier.size(42.dp), ReadyGreen, 11.dp, interactionSource = sellInteraction) {
                                         GameCoinIcon(Modifier.align(Alignment.TopStart).padding(2.dp), size = 24.dp)
                                         Text(price.toString(), Modifier.align(Alignment.BottomEnd).padding(end = 3.dp), fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, color = Ink)
                                     }
@@ -250,7 +256,7 @@ internal fun BoardScreen(
             }
         }
         if (!state.tutorialDone && state.day == 1) {
-            tutorialGuide(state)?.let { guide -> TutorialOverlay(guide, boardRect, newToolRect, screenOrigin, settings.reducedMotion) }
+            tutorialGuide(state)?.let { guide -> TutorialOverlay(guide, boardRect, newToolRect, screenOrigin, !motionEnabled) }
         }
         DragPreviewOverlay(dragPreview, screenOrigin)
         if (sellConfirm && piece?.kind == PieceKind.ITEM) {
@@ -280,12 +286,15 @@ internal fun BoardScreen(
             confirm = { GamePrimaryButton("知道了", { showInfo = false }, Modifier.fillMaxWidth()) },
         )
     }
+    }
 }
 
 @Composable
 private fun FooterEntrance(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier, subtitle: String? = null, locked: Boolean = false,
                            badge: Boolean = false, reducedMotion: Boolean = false, stateDescription: String? = null, onClick: () -> Unit) {
-    GamePanel(modifier.clickable(onClick = onClick).semantics { if (stateDescription != null) this.stateDescription = stateDescription }) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val motionEnabled = LocalMotionEnabled.current
+    GamePanel(modifier.clickable(interactionSource = interactionSource, indication = null, onClick = onClick).semantics { if (stateDescription != null) this.stateDescription = stateDescription }, interactionSource = interactionSource) {
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().padding(horizontal = 1.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 Box { Icon(icon, null, Modifier.size(23.dp), tint = Ink); if (locked) Icon(Icons.Outlined.Lock, null, Modifier.align(Alignment.TopEnd).size(11.dp).background(Wood, CircleShape), tint = DarkWood) }
@@ -294,7 +303,7 @@ private fun FooterEntrance(icon: androidx.compose.ui.graphics.vector.ImageVector
             }
             if (badge) {
                 // A 10dp reminder dot in the corner; the pulse is skipped when motion is reduced.
-                val pulse = if (reducedMotion) null else rememberInfiniteTransition(label = "buildBadge")
+                val pulse = if (reducedMotion || !motionEnabled) null else rememberInfiniteTransition(label = "buildBadge")
                     .animateFloat(0.82f, 1.15f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "buildBadgePulse")
                 Box(Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp).size(10.dp).graphicsLayer {
                     val scale = pulse?.value ?: 1f

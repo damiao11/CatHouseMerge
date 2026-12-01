@@ -68,7 +68,10 @@ internal fun CatTheme(content: @Composable () -> Unit) {
             labelMedium = androidx.compose.ui.text.TextStyle(fontFamily = BodyFont, fontSize = 12.sp, fontWeight = FontWeight.Medium),
         ),
         shapes = Shapes(medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(24.dp)),
-        content = { CompositionLocalProvider(LocalContentColor provides Ink) { content() } },
+        content = {
+            val motionEnabled = LocalMotionEnabled.current && rememberSystemMotionEnabled()
+            CompositionLocalProvider(LocalContentColor provides Ink, LocalMotionEnabled provides motionEnabled) { content() }
+        },
     )
 }
 

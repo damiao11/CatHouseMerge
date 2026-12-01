@@ -46,7 +46,9 @@ private val CoverFont = FontFamily(Font(R.font.leeeaf_hei))
 
 @Composable
 internal fun WelcomeScreen(state: GameState, reducedMotion: Boolean, onStart: () -> Unit) {
-    val drift = if (reducedMotion) 0f else {
+    ProvideMotion(reducedMotion) {
+    val motionEnabled = LocalMotionEnabled.current
+    val drift = if (!motionEnabled) 0f else {
         val transition = rememberInfiniteTransition(label = "coverAtmosphere")
         val offset by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(8_000, easing = LinearEasing), RepeatMode.Reverse), label = "leafDrift")
         offset
@@ -82,11 +84,12 @@ internal fun WelcomeScreen(state: GameState, reducedMotion: Boolean, onStart: ()
             }
             WoodenStartButton(
                 if (state.day == 1 && state.delivered.isEmpty() && state.board.all { it == null }) "推开猫屋的门" else "继续第 ${state.day} 天",
-                reducedMotion, onStart,
+                !motionEnabled, onStart,
             )
             Text("第 ${state.day} 天 · v${BuildConfig.VERSION_NAME}", fontFamily = CoverFont, fontSize = 12.sp,
                 color = Ink, modifier = Modifier.background(Paper.copy(alpha = 0.88f), RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 3.dp))
         }
+    }
     }
 }
 

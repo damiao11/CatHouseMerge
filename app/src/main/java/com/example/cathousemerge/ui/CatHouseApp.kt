@@ -57,6 +57,8 @@ fun CatHouseApp(
     messageEffect: GameEffect? = null,
 ) {
     CatTheme {
+        ProvideMotion(settings) {
+        val motionEnabled = LocalMotionEnabled.current
         var screen by rememberSaveable { mutableStateOf("welcome") }
         var started by rememberSaveable { mutableStateOf(false) }
         var showDebug by remember { mutableStateOf(false) }
@@ -86,7 +88,7 @@ fun CatHouseApp(
                 toastVisible = true
                 delay(gameMessageHoldMillis(messageEffect))
                 toastVisible = false
-                delay(if (settings.reducedMotion) 0 else 220)
+                delay(if (!motionEnabled) 0 else 220)
                 latestMessageShown()
             } else toastVisible = false
         }
@@ -108,7 +110,7 @@ fun CatHouseApp(
             val allDone = content.ordersForDay(state.day).all { it.id in state.delivered } && built
             val outro = today.dialogue["outro"]?.takeIf { allDone && !needsChoice && it !in state.seenDialogue }
             val next = intro ?: catScene ?: (if (onBuild) null else choice ?: outro)
-            if (next != null && built && intro == null && catScene == null) delay(if (settings.reducedMotion) 0 else 950)
+            if (next != null && built && intro == null && catScene == null) delay(if (!motionEnabled) 0 else 950)
             dialogueId = next
             choicePending = needsChoice && intro == null && catScene == null
         }
@@ -126,7 +128,7 @@ fun CatHouseApp(
                 AnimatedContent(
                     targetState = screen,
                     modifier = Modifier.fillMaxSize(),
-                    transitionSpec = { fadeIn(tween(if (settings.reducedMotion) 0 else 180)) togetherWith fadeOut(tween(if (settings.reducedMotion) 0 else 120)) },
+                    transitionSpec = { fadeIn(tween(if (!motionEnabled) 0 else 180)) togetherWith fadeOut(tween(if (!motionEnabled) 0 else 120)) },
                     label = "screen",
                 ) { route ->
                     // Welcome pads its own bottom actions and summary pads its own card.
@@ -186,7 +188,7 @@ fun CatHouseApp(
                 }
                 AnimatedVisibility(toastVisible && dialogueId == null && !choicePending,
                     Modifier.align(Alignment.Center).offset(y = (-32).dp).widthIn(max = 300.dp).fillMaxWidth().padding(horizontal = 16.dp),
-                    enter = fadeIn(tween(if (settings.reducedMotion) 0 else 100)), exit = fadeOut(tween(if (settings.reducedMotion) 0 else 220))) {
+                    enter = fadeIn(tween(if (!motionEnabled) 0 else 100)), exit = fadeOut(tween(if (!motionEnabled) 0 else 220))) {
                     // Passive feedback deliberately has no click/pointer handler, so it never blocks the game.
                     GamePanel(Modifier.testTag("game_toast").semantics { liveRegion = LiveRegionMode.Polite }) {
                         Text(toastText, Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), color = Ink,
@@ -195,6 +197,7 @@ fun CatHouseApp(
                 }
                 if (showDebug) DebugPanel(content, state, onAction) { showDebug = false }
             }
+        }
         }
     }
 }

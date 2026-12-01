@@ -36,6 +36,8 @@ internal fun DialogueOverlay(
     reducedMotion: Boolean,
     onFinish: () -> Unit,
 ) {
+    ProvideMotion(reducedMotion) {
+    val motionEnabled = LocalMotionEnabled.current
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val textStyle = TextStyle(fontFamily = BodyFont, fontSize = 20.sp, lineHeight = 32.sp, color = Ink)
@@ -57,9 +59,9 @@ internal fun DialogueOverlay(
         }
         var page by rememberSaveable(id, bodyWidthPx, density.fontScale) { mutableIntStateOf(0) }
         val line = pages.getOrNull(page) ?: return@BoxWithConstraints
-        var visible by remember(id, page, bodyWidthPx, density.fontScale) { mutableIntStateOf(if (reducedMotion) line.text.length else 0) }
-        LaunchedEffect(id, page, bodyWidthPx, reducedMotion) {
-            if (reducedMotion) visible = line.text.length
+        var visible by remember(id, page, bodyWidthPx, density.fontScale) { mutableIntStateOf(if (!motionEnabled) line.text.length else 0) }
+        LaunchedEffect(id, page, bodyWidthPx, motionEnabled) {
+            if (!motionEnabled) visible = line.text.length
             else while (visible < line.text.length) { delay(33); visible = (visible + 1).coerceAtMost(line.text.length) }
         }
         val advance: () -> Unit = {
@@ -111,5 +113,6 @@ internal fun DialogueOverlay(
                 }
             }
         }
+    }
     }
 }

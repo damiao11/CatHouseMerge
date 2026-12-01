@@ -308,6 +308,7 @@ internal fun AlmanacScreen(content: GameContent, state: GameState, onBack: () ->
 
 @Composable
 internal fun SettingsScreen(settings: GameSettings, onSettings: (GameSettings) -> Unit, onReset: () -> Unit, onBack: () -> Unit) {
+    ProvideMotion(settings) {
     var confirmReset by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         GameBackground(Modifier.matchParentSize())
@@ -361,6 +362,7 @@ internal fun SettingsScreen(settings: GameSettings, onSettings: (GameSettings) -
         confirm = { GameSecondaryButton("重新开始", { confirmReset = false; onReset() }, Modifier.fillMaxWidth().testTag("confirm_reset"), textColor = ErrorInk) },
         dismiss = { GameSecondaryButton("继续住在这里", { confirmReset = false }, Modifier.fillMaxWidth()) },
     )
+    }
 }
 
 @Composable

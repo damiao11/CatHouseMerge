@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -15,12 +17,19 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -43,10 +52,72 @@ internal val SelectionYellow = Color(0xFFE69B22)
 
 /** The approved cream surface, caramel outline and slightly deeper lower edge. */
 @Composable
-internal fun GamePanel(modifier: Modifier = Modifier, color: Color = CardPaper, radius: Dp = 16.dp, content: @Composable BoxScope.() -> Unit) {
-    Box(modifier.background(DarkWood, RoundedCornerShape(radius))
-        .padding(start = 2.dp, top = 2.dp, end = 2.dp, bottom = 4.dp)
-        .clip(RoundedCornerShape((radius - 2.dp).coerceAtLeast(0.dp))).background(color), content = content)
+internal fun GamePanel(
+    modifier: Modifier = Modifier,
+    color: Color = CardPaper,
+    radius: Dp = 16.dp,
+    interactionSource: InteractionSource? = null,
+    pressEnabled: Boolean = true,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val innerRadius = (radius - 2.dp).coerceAtLeast(0.dp)
+    if (interactionSource == null) {
+        Box(modifier.background(DarkWood, RoundedCornerShape(radius))
+            .padding(start = 2.dp, top = 2.dp, end = 2.dp, bottom = 4.dp)
+            .clip(RoundedCornerShape(innerRadius)).background(color), content = content)
+    } else {
+        val pm = rememberPressMotion(interactionSource, pressEnabled)
+        Layout(
+            modifier = modifier
+                .graphicsLayer {
+                    scaleX = pm.scale.value
+                    scaleY = pm.scale.value
+                }
+                .drawBehind {
+                    val stroke = 2.dp.toPx()
+                    val bottomLip = 4.dp.toPx()
+                    val topShift = stroke * pm.depth.value
+                    val outerRadiusPx = radius.toPx()
+                    val innerRadiusPx = innerRadius.toPx()
+                    drawRoundRect(
+                        color = DarkWood,
+                        topLeft = Offset(0f, topShift),
+                        size = Size(size.width, (size.height - topShift).coerceAtLeast(0f)),
+                        cornerRadius = CornerRadius(outerRadiusPx, outerRadiusPx),
+                    )
+                    val innerW = (size.width - stroke * 2f).coerceAtLeast(0f)
+                    val innerH = (size.height - stroke - bottomLip).coerceAtLeast(0f)
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(stroke, stroke + topShift),
+                        size = Size(innerW, innerH),
+                        cornerRadius = CornerRadius(innerRadiusPx, innerRadiusPx),
+                    )
+                    if (!pm.motionEnabled && pm.pressed) {
+                        drawRoundRect(
+                            color = Ink.copy(alpha = 0.08f),
+                            topLeft = Offset(stroke, stroke + topShift),
+                            size = Size(innerW, innerH),
+                            cornerRadius = CornerRadius(innerRadiusPx, innerRadiusPx),
+                        )
+                    }
+                }
+                .padding(start = 2.dp, top = 2.dp, end = 2.dp, bottom = 4.dp),
+            content = {
+                Box(
+                    Modifier
+                        .graphicsLayer { translationY = 2.dp.toPx() * pm.depth.value }
+                        .clip(RoundedCornerShape(innerRadius)),
+                    content = content,
+                )
+            },
+        ) { measurables, constraints ->
+            val placeable = measurables[0].measure(constraints)
+            layout(placeable.width, placeable.height) {
+                placeable.placeRelative(0, 0)
+            }
+        }
+    }
 }
 
 @Composable
@@ -66,8 +137,14 @@ internal fun GameCoinIcon(modifier: Modifier = Modifier, size: Dp = 22.dp) {
 
 @Composable
 internal fun GameSquareButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(modifier.clickable(role = Role.Button, onClickLabel = label, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        GamePanel(Modifier.fillMaxWidth().height(40.dp), radius = 12.dp) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier
+            .clickable(interactionSource = interactionSource, indication = null, role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        GamePanel(Modifier.fillMaxWidth().height(40.dp), radius = 12.dp, interactionSource = interactionSource) {
             Icon(icon, null, Modifier.align(Alignment.Center).size(21.dp), tint = Ink)
         }
     }
@@ -145,7 +222,14 @@ internal fun GameSecondaryButton(
 
 @Composable
 private fun GameButtonSurface(onClick: () -> Unit, modifier: Modifier, enabled: Boolean, color: Color, content: @Composable RowScope.() -> Unit) {
-    GamePanel(modifier.heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick), color, 14.dp) {
+    val interactionSource = remember { MutableInteractionSource() }
+    GamePanel(
+        modifier.heightIn(min = 48.dp).clickable(interactionSource = interactionSource, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
+        color = color,
+        radius = 14.dp,
+        interactionSource = interactionSource,
+        pressEnabled = enabled,
+    ) {
         Row(Modifier.align(Alignment.Center).padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), content = content)
     }
