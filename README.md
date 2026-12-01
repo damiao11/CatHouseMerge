@@ -42,6 +42,7 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 
 - [更新日志](CHANGELOG.md)：每版改了什么。
 - [版本迭代记录](docs/版本迭代记录.md)：原问题、修改对应、真实提交历史、测试结果和前后截图，供课程验收。
+- [0.3.1 主分支合并验证](docs/iterations/v0.3.1-main-merge-20261201-verification.json)：合并来源、最终测试及本地 APK 校验值。
 - [初版基线记录](docs/iterations/v0.1.0-baseline.json)：源码提交号与用户提供的初版 APK 校验值；二者的构建对应关系未核对。
 - `tools/archive-version.ps1`：测试、构建、留档 APK 与提交号；不覆盖旧版本，不自动提交、打标签或推送。
 
