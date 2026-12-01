@@ -1,6 +1,8 @@
 package com.example.cathousemerge.ui
 
+import android.content.Context
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,7 +10,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.MonetizationOn
 import androidx.compose.material.icons.outlined.Pets
 import androidx.compose.material3.*
@@ -25,7 +26,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.cathousemerge.R
@@ -79,15 +79,48 @@ internal fun GameImage(asset: String, description: String?, modifier: Modifier =
     else Icon(Icons.Outlined.Pets, description, modifier, tint = DarkWood)
 }
 
-@Composable
-internal fun SceneImage(path: String, description: String?, modifier: Modifier = Modifier, alignment: Alignment = Alignment.Center) {
-    val context = LocalContext.current
-    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, path) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { context.assets.open(path).use { BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull()
-        }
+// Scene art is reused by the cover, the repair page, dialogue and the summary, so decoded
+// bitmaps stay in memory (bounded to ~1/8 of the heap) instead of being decoded per visit.
+private val sceneCacheBytes: Int =
+    (Runtime.getRuntime().maxMemory() / 8).coerceIn(1L shl 20, Int.MAX_VALUE.toLong().minus(1L)).toInt()
+
+private val sceneCache = object : LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(sceneCacheBytes) {
+    // ARGB_8888 decoding: 4 bytes per pixel is the size the heap actually holds.
+    override fun sizeOf(key: String, value: androidx.compose.ui.graphics.ImageBitmap): Int =
+        (value.width.toLong() * value.height.toLong() * 4L).coerceIn(1L, Int.MAX_VALUE.toLong().minus(1L)).toInt()
+}
+
+private fun cachedScene(path: String): androidx.compose.ui.graphics.ImageBitmap? = sceneCache.get(path)
+
+private suspend fun decodeScene(context: Context, path: String): androidx.compose.ui.graphics.ImageBitmap? {
+    cachedScene(path)?.let { return it }
+    return withContext(Dispatchers.IO) {
+        cachedScene(path) ?: runCatching {
+            context.assets.open(path).use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+        }.getOrNull()?.also { sceneCache.put(path, it) }
     }
-    Box(modifier.background(Paper)) {
+}
+
+/** Warms [path] off the main thread so the first visible frame is the art, not the placeholder. */
+internal suspend fun preloadScene(context: Context, path: String) {
+    decodeScene(context, path)
+}
+
+@Composable
+internal fun SceneImage(
+    path: String,
+    description: String?,
+    modifier: Modifier = Modifier,
+    alignment: Alignment = Alignment.Center,
+    placeholder: Color = Paper,
+) {
+    val context = LocalContext.current
+    // A cache hit seeds the state synchronously, so there is no leading null/grey frame.
+    var bitmap by remember(path) { mutableStateOf(cachedScene(path)) }
+    LaunchedEffect(path) {
+        if (bitmap == null) bitmap = decodeScene(context, path)
+    }
+    Box(modifier.background(placeholder)) {
         bitmap?.let { Image(it, description, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = alignment) }
     }
 }
@@ -102,22 +135,6 @@ internal fun CoinAmount(coins: Int, light: Boolean = false) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Icon(Icons.Outlined.MonetizationOn, null, Modifier.size(18.dp), tint = if (light) Wood else DarkWood)
         Text(coins.toString(), style = MaterialTheme.typography.titleSmall, color = if (light) CardPaper else Ink)
-    }
-}
-
-@Composable
-internal fun PageHeader(title: String, onBack: () -> Unit, trailing: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") }
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-        trailing()
-    }
-}
-
-@Composable
-internal fun MainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    Button(onClick, modifier.heightIn(min = 56.dp), enabled = enabled, shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = Wood, contentColor = Ink), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
-        Text(text, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

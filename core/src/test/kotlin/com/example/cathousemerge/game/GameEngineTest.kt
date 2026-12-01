@@ -120,6 +120,36 @@ class GameEngineTest {
     }
 
     @Test
+    fun canMoveMatchesTheSameAcceptanceRulesAsMove() {
+        val emptyTarget = withBoard(0 to item(1))
+        assertTrue(engine.canMove(emptyTarget, 0, 62))
+        // A rejected drop leaves the board exactly as it was.
+        assertEquals(emptyTarget, engine.reduce(emptyTarget, GameAction.Move(5, 62), now).state)
+        assertFalse(engine.canMove(emptyTarget, 0, 0))
+        assertFalse("Empty sources never move", engine.canMove(emptyTarget, 5, 62))
+        assertFalse("Out-of-range indices never move", engine.canMove(emptyTarget, 0, -1))
+
+        val pair = withBoard(0 to item(1, level = 2), 1 to item(2, level = 2))
+        assertTrue(engine.canMove(pair, 0, 1))
+        assertEquals(3, engine.reduce(pair, GameAction.Move(0, 1), now).state.board[1]?.level)
+
+        val incompatible = listOf(item(2, chain = "metal"), item(2, level = 3), generator(2))
+        for (other in incompatible) {
+            val state = withBoard(0 to item(1), 1 to other)
+            assertFalse("$other must not merge", engine.canMove(state, 0, 1))
+        }
+
+        val maximum = withBoard(0 to item(1, level = 6), 1 to item(2, level = 6))
+        assertFalse("The top item has no next level", engine.canMove(maximum, 0, 1))
+
+        val tools = withBoard(0 to generator(1), 1 to generator(2))
+        assertFalse("Tools cannot upgrade before their chapter", engine.canMove(tools, 0, 1))
+        assertTrue(engine.canMove(tools.copy(day = 4), 0, 1))
+        val cappedTools = withBoard(0 to generator(1, level = 2), 1 to generator(2, level = 2)).copy(day = 4)
+        assertFalse("Capped tools stay in place", engine.canMove(cappedTools, 0, 1))
+    }
+
+    @Test
     fun generatorUpgradesRespectTutorialAndChapterCaps() {
         val initial = withBoard(0 to generator(1), 1 to generator(2))
         assertEquals(initial, engine.reduce(initial, GameAction.Move(0, 1), now).state)
