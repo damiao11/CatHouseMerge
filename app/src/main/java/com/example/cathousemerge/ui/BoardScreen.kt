@@ -523,9 +523,11 @@ private fun BoardEnergy(energy: Int, energyAt: Long, modifier: Modifier) {
 
     LaunchedEffect(energy, energyAt) {
         if (energy >= MAX_ENERGY) return@LaunchedEffect
+        // A one-second text tick, not an animation: wake exactly when the displayed second changes
+        // (aligned to energyAt) so the countdown neither drifts nor skips a second.
         while (true) {
             now = System.currentTimeMillis()
-            delay(1000L)
+            delay(1000L - (now - energyAt).coerceAtLeast(0) % 1000L)
         }
     }
     val countdown = if (energy >= MAX_ENERGY) 0 else ((ENERGY_INTERVAL_MS - (now - energyAt).coerceAtLeast(0) % ENERGY_INTERVAL_MS) / 1000).toInt()
