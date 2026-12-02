@@ -231,7 +231,11 @@ private fun warehousePrice(capacity: Int): Int = listOf(450, 630, 885, 1235, 173
 @Composable
 internal fun AlmanacScreen(content: GameContent, state: GameState, onBack: () -> Unit) {
     var selectedCat by remember { mutableStateOf<String?>(null) }
+    var lastCat by remember { mutableStateOf<String?>(null) }
+    if (selectedCat != null) lastCat = selectedCat
     var letter by remember { mutableStateOf<Int?>(null) }
+    var lastLetter by remember { mutableStateOf<Int?>(null) }
+    if (letter != null) lastLetter = letter
     val known = state.unlockedCats
     Box(Modifier.fillMaxSize()) {
         GameBackground(Modifier.matchParentSize())
@@ -277,37 +281,39 @@ internal fun AlmanacScreen(content: GameContent, state: GameState, onBack: () ->
             }
         }
     }
-    selectedCat?.let { cat ->
-        val entry = content.dialogue.almanac.firstOrNull { it.cat == cat }
-        val requestDone = content.orders.any { it.type == "cat" && catForDay(it.day) == cat && it.id in state.delivered }
-        GameDialog(
-            onDismissRequest = { selectedCat = null },
-            title = catName(cat),
-            icon = { CatAvatar(cat, Modifier.size(112.dp)) },
-            content = {
-                if (requestDone || state.completed) {
-                    entry?.let {
-                        Text(it.title, style = MaterialTheme.typography.titleSmall, color = Ink)
-                        Text(it.text, style = MaterialTheme.typography.bodyMedium, color = Ink)
-                    }
-                } else Text(if (cat in known) "完成它的请求后，就能读到它的故事。" else "修好更多房间，也许它就会愿意靠近。", style = MaterialTheme.typography.bodyMedium, color = Muted)
-            },
-            confirm = { GamePrimaryButton("慢慢来", { selectedCat = null }, Modifier.fillMaxWidth()) },
-        )
-    }
-    letter?.let { index ->
-        val item = content.dialogue.letters[index]
-        GameDialog(
-            onDismissRequest = { letter = null },
-            title = item.title,
-            content = { Text(item.text, style = MaterialTheme.typography.bodyLarge, color = Ink) },
-            confirm = { GamePrimaryButton("收好这封信", { letter = null }, Modifier.fillMaxWidth()) },
-        )
-    }
+    val activeCat = selectedCat ?: lastCat
+    val catEntry = activeCat?.let { cat -> content.dialogue.almanac.firstOrNull { it.cat == cat } }
+    val catRequestDone = activeCat != null && content.orders.any { it.type == "cat" && catForDay(it.day) == activeCat && it.id in state.delivered }
+    GameDialog(
+        visible = selectedCat != null,
+        onDismissRequest = { selectedCat = null },
+        title = activeCat?.let(::catName).orEmpty(),
+        icon = { activeCat?.let { CatAvatar(it, Modifier.size(112.dp)) } },
+        content = {
+            if (catRequestDone || state.completed) {
+                catEntry?.let {
+                    Text(it.title, style = MaterialTheme.typography.titleSmall, color = Ink)
+                    Text(it.text, style = MaterialTheme.typography.bodyMedium, color = Ink)
+                }
+            } else if (activeCat != null) {
+                Text(if (activeCat in known) "完成它的请求后，就能读到它的故事。" else "修好更多房间，也许它就会愿意靠近。", style = MaterialTheme.typography.bodyMedium, color = Muted)
+            }
+        },
+        confirm = { GamePrimaryButton("慢慢来", { selectedCat = null }, Modifier.fillMaxWidth()) },
+    )
+    val activeLetter = (letter ?: lastLetter)?.let { content.dialogue.letters.getOrNull(it) }
+    GameDialog(
+        visible = letter != null && activeLetter != null,
+        onDismissRequest = { letter = null },
+        title = activeLetter?.title.orEmpty(),
+        content = { activeLetter?.let { Text(it.text, style = MaterialTheme.typography.bodyLarge, color = Ink) } },
+        confirm = { GamePrimaryButton("收好这封信", { letter = null }, Modifier.fillMaxWidth()) },
+    )
 }
 
 @Composable
 internal fun SettingsScreen(settings: GameSettings, onSettings: (GameSettings) -> Unit, onReset: () -> Unit, onBack: () -> Unit) {
+    ProvideMotion(settings) {
     var confirmReset by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         GameBackground(Modifier.matchParentSize())
@@ -354,13 +360,15 @@ internal fun SettingsScreen(settings: GameSettings, onSettings: (GameSettings) -
             }
         }
     }
-    if (confirmReset) GameDialog(
+    GameDialog(
+        visible = confirmReset,
         onDismissRequest = { confirmReset = false },
         title = "从第一天重新开始？",
         content = { Text("当前的棋盘、订单和修缮进度会被清除。", style = MaterialTheme.typography.bodyMedium, color = Ink) },
         confirm = { GameSecondaryButton("重新开始", { confirmReset = false; onReset() }, Modifier.fillMaxWidth().testTag("confirm_reset"), textColor = ErrorInk) },
         dismiss = { GameSecondaryButton("继续住在这里", { confirmReset = false }, Modifier.fillMaxWidth()) },
     )
+    }
 }
 
 @Composable
@@ -375,12 +383,13 @@ private fun SettingToggleRow(title: String, subtitle: String, toggle: @Composabl
 }
 
 @Composable
-internal fun DebugPanel(content: GameContent, state: GameState, onAction: (GameAction) -> Unit, onDismiss: () -> Unit) {
+internal fun DebugPanel(visible: Boolean, content: GameContent, state: GameState, onAction: (GameAction) -> Unit, onDismiss: () -> Unit) {
     var day by remember(state.day) { mutableFloatStateOf(state.day.toFloat()) }
     val scope = rememberCoroutineScope()
     var backgroundRunning by remember { mutableStateOf(false) }
     var backgroundStatus by remember { mutableStateOf<String?>(null) }
     GameDialog(
+        visible = visible,
         onDismissRequest = onDismiss,
         title = "开发调试",
         confirm = { GamePrimaryButton("回到猫屋", onDismiss, Modifier.fillMaxWidth()) },

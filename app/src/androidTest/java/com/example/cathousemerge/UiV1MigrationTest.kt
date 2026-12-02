@@ -134,7 +134,7 @@ class UiV1MigrationTest {
         val content = content(); val order = content.ordersForDay(3).first()
         var done by mutableStateOf(false)
         compose.setContent { CatTheme {
-            OrderCard(content, minimal(content).copy(delivered = if(done) setOf(order.id) else emptySet()), order, List(order.req.size) { 0 }, false, {})
+            OrderCard(content, minimal(content).copy(delivered = if(done) setOf(order.id) else emptySet()), order, List(order.req.size) { 0 }, false) {}
         } }
         compose.runOnIdle { done = true }
         order.req.forEachIndexed { index, req ->
@@ -222,15 +222,30 @@ class UiV1MigrationTest {
             val toast = compose.onNodeWithTag("game_toast").fetchSemanticsNode().boundsInRoot
             val root = compose.onNodeWithTag("migration_preview").fetchSemanticsNode().boundsInRoot
             assertTrue((toast.center.y-root.top)/root.height in .35f..55f/100)
-            // Android scheduling under emulator load is not a reliable stopwatch. Verify the configured
-            // hold exactly, then independently verify the real overlay and its eventual dismissal.
-            compose.waitUntil(10000) { compose.onAllNodesWithTag("game_toast").fetchSemanticsNodes().isEmpty() }
+            assertToastDismissedAfter(gameMessageHoldMillis(kind))
             compose.runOnIdle { assertNull(message) }
         }
         compose.runOnIdle { effect = null; message = "仓库第4天开放"; id++ }
         compose.onNodeWithTag("game_toast").assertIsDisplayed()
         assertEquals(2400L, gameMessageHoldMillis(null))
-        compose.waitUntil(10000) { compose.onAllNodesWithTag("game_toast").fetchSemanticsNodes().isEmpty() }
+        assertToastDismissedAfter(gameMessageHoldMillis(null))
         compose.runOnIdle { assertNull(message) }
+    }
+
+    /**
+     * The hold runs on Compose's virtual clock, so step that clock instead of waiting on wall time
+     * (which under emulator load advanced it far too slowly): the toast must still be up shortly
+     * before the hold ends and gone shortly after.
+     */
+    private fun assertToastDismissedAfter(holdMillis: Long) {
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.mainClock.advanceTimeBy(holdMillis - 300)
+            compose.onNodeWithTag("game_toast").assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(600)
+            compose.onAllNodesWithTag("game_toast").assertCountEquals(0)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 }

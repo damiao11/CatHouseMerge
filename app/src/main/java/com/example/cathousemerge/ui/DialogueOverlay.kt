@@ -1,5 +1,12 @@
 package com.example.cathousemerge.ui
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -26,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.example.cathousemerge.game.DialogueLine
 import com.example.cathousemerge.game.DialogueScene
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun DialogueOverlay(
@@ -36,6 +45,8 @@ internal fun DialogueOverlay(
     reducedMotion: Boolean,
     onFinish: () -> Unit,
 ) {
+    ProvideMotion(reducedMotion) {
+    val motionEnabled = LocalMotionEnabled.current
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val textStyle = TextStyle(fontFamily = BodyFont, fontSize = 20.sp, lineHeight = 32.sp, color = Ink)
@@ -57,11 +68,71 @@ internal fun DialogueOverlay(
         }
         var page by rememberSaveable(id, bodyWidthPx, density.fontScale) { mutableIntStateOf(0) }
         val line = pages.getOrNull(page) ?: return@BoxWithConstraints
-        var visible by remember(id, page, bodyWidthPx, density.fontScale) { mutableIntStateOf(if (reducedMotion) line.text.length else 0) }
-        LaunchedEffect(id, page, bodyWidthPx, reducedMotion) {
-            if (reducedMotion) visible = line.text.length
-            else while (visible < line.text.length) { delay(33); visible = (visible + 1).coerceAtMost(line.text.length) }
+        var visible by remember(id, page, bodyWidthPx, density.fontScale) { mutableIntStateOf(if (!motionEnabled) line.text.length else 0) }
+        LaunchedEffect(id, page, bodyWidthPx, motionEnabled) {
+            if (!motionEnabled) {
+                visible = line.text.length
+            } else {
+                while (visible < line.text.length) {
+                    delay(33L)
+                    visible = (visible + 1).coerceAtMost(line.text.length)
+                }
+            }
         }
+
+        // Card entrance (200ms slide from 16dp below + fade)
+        val cardSlidePx = with(density) { 16.dp.toPx() }
+        val cardOffsetY = remember(id) { Animatable(if (motionEnabled) cardSlidePx else 0f) }
+        val cardAlpha = remember(id) { Animatable(if (motionEnabled) 0f else 1f) }
+        LaunchedEffect(id, motionEnabled) {
+            if (!motionEnabled) {
+                cardOffsetY.snapTo(0f)
+                cardAlpha.snapTo(1f)
+            } else {
+                launch { cardOffsetY.animateTo(0f, Motion.settle(Motion.NORMAL)) }
+                launch { cardAlpha.animateTo(1f, Motion.glide(Motion.NORMAL)) }
+            }
+        }
+
+        // Avatar entrance (180ms Jelly from 1.05 -> 1) and speaker switch (0.9 Jelly + ribbon slide 12dp)
+        var lastSpeaker by remember(id) { mutableStateOf<String?>(null) }
+        val avatarJelly = remember(id) { JellyScale(if (motionEnabled) 1.05f else 1f) }
+        val ribbonSlidePx = with(density) { (-12).dp.toPx() }
+        val nameSlideX = remember(id) { Animatable(0f) }
+        val nameAlpha = remember(id) { Animatable(1f) }
+        LaunchedEffect(id, line.who, motionEnabled) {
+            val previous = lastSpeaker
+            lastSpeaker = line.who
+            if (!motionEnabled) {
+                avatarJelly.snapToOne()
+                nameSlideX.snapTo(0f)
+                nameAlpha.snapTo(1f)
+            } else if (previous == null) {
+                avatarJelly.pop(1.05f, 1.05f, 180)
+            } else if (previous != line.who) {
+                launch { avatarJelly.pop(0.9f, 0.9f, Motion.NORMAL) }
+                launch {
+                    nameSlideX.snapTo(ribbonSlidePx)
+                    nameSlideX.animateTo(0f, Motion.settle(Motion.NORMAL))
+                }
+                launch {
+                    nameAlpha.snapTo(0f)
+                    nameAlpha.animateTo(1f, Motion.glide(Motion.NORMAL))
+                }
+            }
+        }
+
+        val isLastPage = page == pages.lastIndex
+        val bobOffsetDp = if (isLastPage && motionEnabled) {
+            val bobTransition = rememberInfiniteTransition(label = "dialogueEndBob")
+            bobTransition.animateFloat(
+                initialValue = -2f,
+                targetValue = 2f,
+                animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+                label = "dialogueBob",
+            ).value
+        } else 0f
+
         val advance: () -> Unit = {
             if (visible < line.text.length) visible = line.text.length
             else if (page < pages.lastIndex) page++
@@ -76,8 +147,17 @@ internal fun DialogueOverlay(
                 TextButton(onFinish, Modifier.align(Alignment.TopEnd).padding(12.dp).testTag("dialogue_skip")) {
                     Text("略过这段", color = CardPaper)
                 }
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp)
-                    .height(cardHeight + 112.dp)) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 24.dp)
+                        .height(cardHeight + 112.dp)
+                        .graphicsLayer {
+                            translationY = cardOffsetY.value
+                            alpha = cardAlpha.value
+                        },
+                ) {
                     Surface(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(cardHeight)
                             .shadow(12.dp, RoundedCornerShape(24.dp), ambientColor = Ink.copy(alpha = 0.18f), spotColor = Ink.copy(alpha = 0.18f))
@@ -90,26 +170,57 @@ internal fun DialogueOverlay(
                             IconButton(advance, Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 4.dp)
                                 .size(48.dp).testTag("dialogue_advance")) {
                                 Icon(
-                                    if (page == pages.lastIndex) Icons.Outlined.ArrowDropDown else Icons.Outlined.FastForward,
-                                    if (visible < line.text.length) "显示完整对话" else if (page == pages.lastIndex) "结束对话" else "下一句",
-                                    Modifier.size(24.dp), tint = DarkWood,
+                                    if (isLastPage) Icons.Outlined.ArrowDropDown else Icons.Outlined.FastForward,
+                                    if (visible < line.text.length) "显示完整对话" else if (isLastPage) "结束对话" else "下一句",
+                                    Modifier.size(24.dp).graphicsLayer {
+                                        translationY = with(density) { bobOffsetDp.dp.toPx() }
+                                    },
+                                    tint = DarkWood,
                                 )
                             }
                         }
                     }
-                    if (line.who != "narrator" && line.who != "player") {
-                        GameImage("cat_${line.who}", catName(line.who), Modifier.offset(x = 8.dp).size(128.dp).testTag("dialogue_avatar"))
+                    Crossfade(
+                        targetState = line.who,
+                        animationSpec = if (motionEnabled) Motion.glide(Motion.NORMAL) else tween(0),
+                        label = "dialogueSpeakerAvatar",
+                    ) { who ->
+                        if (who != "narrator" && who != "player") {
+                            GameImage(
+                                "cat_$who",
+                                catName(who),
+                                Modifier
+                                    .offset(x = 8.dp)
+                                    .size(128.dp)
+                                    .graphicsLayer {
+                                        scaleX = avatarJelly.x.value
+                                        scaleY = avatarJelly.y.value
+                                    }
+                                    .testTag("dialogue_avatar"),
+                            )
+                        }
                     }
                     val ribbon = remember { GenericShape { size, _ ->
                         moveTo(0f, 0f); lineTo(size.width, 0f); lineTo(size.width - size.height * 0.25f, size.height / 2)
                         lineTo(size.width, size.height); lineTo(0f, size.height); close()
                     } }
-                    Surface(Modifier.offset(x = (-4).dp, y = 92.dp).testTag("dialogue_name"), color = Color(0xFF7FA05A), shape = ribbon) {
+                    Surface(
+                        Modifier
+                            .offset(x = (-4).dp, y = 92.dp)
+                            .graphicsLayer {
+                                translationX = nameSlideX.value
+                                alpha = nameAlpha.value
+                            }
+                            .testTag("dialogue_name"),
+                        color = Color(0xFF7FA05A),
+                        shape = ribbon,
+                    ) {
                         Text(catName(line.who), Modifier.padding(horizontal = 24.dp, vertical = 7.dp), fontFamily = BodyFont,
                             fontSize = 18.sp, color = Color.White)
                     }
                 }
             }
         }
+    }
     }
 }

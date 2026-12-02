@@ -1,10 +1,16 @@
 package com.example.cathousemerge.ui
 
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -15,12 +21,22 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -33,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import com.example.cathousemerge.game.*
 
 internal val BoardBlue = Color(0xFF91C2D0)
@@ -43,10 +60,72 @@ internal val SelectionYellow = Color(0xFFE69B22)
 
 /** The approved cream surface, caramel outline and slightly deeper lower edge. */
 @Composable
-internal fun GamePanel(modifier: Modifier = Modifier, color: Color = CardPaper, radius: Dp = 16.dp, content: @Composable BoxScope.() -> Unit) {
-    Box(modifier.background(DarkWood, RoundedCornerShape(radius))
-        .padding(start = 2.dp, top = 2.dp, end = 2.dp, bottom = 4.dp)
-        .clip(RoundedCornerShape((radius - 2.dp).coerceAtLeast(0.dp))).background(color), content = content)
+internal fun GamePanel(
+    modifier: Modifier = Modifier,
+    color: Color = CardPaper,
+    radius: Dp = 16.dp,
+    interactionSource: InteractionSource? = null,
+    pressEnabled: Boolean = true,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val innerRadius = (radius - 2.dp).coerceAtLeast(0.dp)
+    if (interactionSource == null) {
+        Box(modifier.background(DarkWood, RoundedCornerShape(radius))
+            .padding(start = 2.dp, top = 2.dp, end = 2.dp, bottom = 4.dp)
+            .clip(RoundedCornerShape(innerRadius)).background(color), content = content)
+    } else {
+        val pm = rememberPressMotion(interactionSource, pressEnabled)
+        Layout(
+            modifier = modifier
+                .graphicsLayer {
+                    scaleX = pm.scale.value
+                    scaleY = pm.scale.value
+                }
+                .drawBehind {
+                    val stroke = 2.dp.toPx()
+                    val bottomLip = 4.dp.toPx()
+                    val topShift = stroke * pm.depth.value
+                    val outerRadiusPx = radius.toPx()
+                    val innerRadiusPx = innerRadius.toPx()
+                    drawRoundRect(
+                        color = DarkWood,
+                        topLeft = Offset(0f, topShift),
+                        size = Size(size.width, (size.height - topShift).coerceAtLeast(0f)),
+                        cornerRadius = CornerRadius(outerRadiusPx, outerRadiusPx),
+                    )
+                    val innerW = (size.width - stroke * 2f).coerceAtLeast(0f)
+                    val innerH = (size.height - stroke - bottomLip).coerceAtLeast(0f)
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(stroke, stroke + topShift),
+                        size = Size(innerW, innerH),
+                        cornerRadius = CornerRadius(innerRadiusPx, innerRadiusPx),
+                    )
+                    if (!pm.motionEnabled && pm.pressed) {
+                        drawRoundRect(
+                            color = Ink.copy(alpha = 0.08f),
+                            topLeft = Offset(stroke, stroke + topShift),
+                            size = Size(innerW, innerH),
+                            cornerRadius = CornerRadius(innerRadiusPx, innerRadiusPx),
+                        )
+                    }
+                }
+                .padding(start = 2.dp, top = 2.dp, end = 2.dp, bottom = 4.dp),
+            content = {
+                Box(
+                    Modifier
+                        .graphicsLayer { translationY = 2.dp.toPx() * pm.depth.value }
+                        .clip(RoundedCornerShape(innerRadius)),
+                    content = content,
+                )
+            },
+        ) { measurables, constraints ->
+            val placeable = measurables[0].measure(constraints)
+            layout(placeable.width, placeable.height) {
+                placeable.placeRelative(0, 0)
+            }
+        }
+    }
 }
 
 @Composable
@@ -66,8 +145,14 @@ internal fun GameCoinIcon(modifier: Modifier = Modifier, size: Dp = 22.dp) {
 
 @Composable
 internal fun GameSquareButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(modifier.clickable(role = Role.Button, onClickLabel = label, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        GamePanel(Modifier.fillMaxWidth().height(40.dp), radius = 12.dp) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier
+            .clickable(interactionSource = interactionSource, indication = null, role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        GamePanel(Modifier.fillMaxWidth().height(40.dp), radius = 12.dp, interactionSource = interactionSource) {
             Icon(icon, null, Modifier.align(Alignment.Center).size(21.dp), tint = Ink)
         }
     }
@@ -145,7 +230,14 @@ internal fun GameSecondaryButton(
 
 @Composable
 private fun GameButtonSurface(onClick: () -> Unit, modifier: Modifier, enabled: Boolean, color: Color, content: @Composable RowScope.() -> Unit) {
-    GamePanel(modifier.heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick), color, 14.dp) {
+    val interactionSource = remember { MutableInteractionSource() }
+    GamePanel(
+        modifier.heightIn(min = 48.dp).clickable(interactionSource = interactionSource, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
+        color = color,
+        radius = 14.dp,
+        interactionSource = interactionSource,
+        pressEnabled = enabled,
+    ) {
         Row(Modifier.align(Alignment.Center).padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), content = content)
     }
@@ -177,9 +269,11 @@ internal fun gameSliderColors(): SliderColors = SliderDefaults.colors(
 /**
  * Cream panel dialog: title, scrollable body, then confirm (and optional dismiss) buttons.
  * Pass `Modifier.fillMaxWidth()` on the buttons so both slots share the row evenly.
+ * Remains mounted during exit transition when motion is enabled.
  */
 @Composable
 internal fun GameDialog(
+    visible: Boolean,
     onDismissRequest: () -> Unit,
     title: String,
     content: @Composable ColumnScope.() -> Unit,
@@ -187,13 +281,71 @@ internal fun GameDialog(
     dismiss: (@Composable () -> Unit)? = null,
     icon: (@Composable () -> Unit)? = null,
 ) {
+    val motionEnabled = LocalMotionEnabled.current
+    val visibleState = remember { MutableTransitionState(false) }
+    visibleState.targetState = visible
+    val shouldMount = if (!motionEnabled) visible else (visibleState.currentState || visibleState.targetState || !visibleState.isIdle)
+    if (!shouldMount) return
+
+    val transition = rememberTransition(visibleState, label = "gameDialog")
+    val scrimAlpha by transition.animateFloat(
+        transitionSpec = {
+            when {
+                !motionEnabled -> snap()
+                targetState -> Motion.glide(Motion.NORMAL)
+                else -> Motion.glide(Motion.QUICK)
+            }
+        },
+        label = "dialogScrim",
+    ) { shown -> if (shown) 0.40f else 0f }
+    val panelAlpha by transition.animateFloat(
+        transitionSpec = {
+            when {
+                !motionEnabled -> snap()
+                targetState -> Motion.glide(Motion.NORMAL)
+                else -> Motion.glide(Motion.QUICK)
+            }
+        },
+        label = "dialogAlpha",
+    ) { shown -> if (shown) 1f else 0f }
+    val panelScale by transition.animateFloat(
+        transitionSpec = {
+            when {
+                !motionEnabled -> snap()
+                targetState -> Motion.settle(Motion.PANEL)
+                else -> Motion.glide(Motion.QUICK)
+            }
+        },
+        label = "dialogScale",
+    ) { shown -> if (shown) 1f else if (visible) 0.90f else 0.95f }
+
     Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect { dialogWindow?.setDimAmount(0f) }
         Box(Modifier.fillMaxSize()) {
             // Keeping the window-filling layout bounded means long bodies scroll instead of overflowing;
             // an explicit scrim restores the tap-outside-to-dismiss behaviour of the old dialogs.
-            Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { onDismissRequest() } })
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .drawBehind { drawRect(Color.Black.copy(alpha = if (motionEnabled) scrimAlpha else 0.40f)) }
+                    .pointerInput(Unit) { detectTapGestures { onDismissRequest() } },
+            )
             Box(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 32.dp), contentAlignment = Alignment.Center) {
-                GamePanel(Modifier.widthIn(max = 420.dp).fillMaxWidth().pointerInput(Unit) { detectTapGestures { } }, radius = 20.dp) {
+                GamePanel(
+                    Modifier
+                        .widthIn(max = 420.dp)
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            if (motionEnabled) {
+                                scaleX = panelScale
+                                scaleY = panelScale
+                                alpha = panelAlpha
+                            }
+                        }
+                        .pointerInput(Unit) { detectTapGestures { } },
+                    radius = 20.dp,
+                ) {
                     Column(Modifier.padding(20.dp)) {
                         if (icon != null) {
                             Box(Modifier.fillMaxWidth().padding(bottom = 12.dp), contentAlignment = Alignment.Center) { icon() }

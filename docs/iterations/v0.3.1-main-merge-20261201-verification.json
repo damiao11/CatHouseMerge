@@ -1,0 +1,43 @@
+{
+  "version": "0.3.1",
+  "versionCode": 4,
+  "integrationDate": "2026-12-01",
+  "timezone": "Asia/Shanghai",
+  "sourceMergeCommit": "083dc1f6071f760dd48216e88da30b389659ae70",
+  "parents": {
+    "main": "c4edbb45dcfaae0d25d933641b1dfd4d2c0be3fe",
+    "feature": "c1dfe90dec516ed9e0f00cb44e6e270f24c8a852"
+  },
+  "sourceBranch": "codex/problems-v1",
+  "targetBranch": "main",
+  "mergeType": "two-parent merge preserving both histories",
+  "verification": {
+    "coreTests": { "tests": 54, "failures": 0, "errors": 0, "skipped": 0 },
+    "androidTestsFinal": { "tests": 36, "failures": 0, "errors": 0, "skipped": 0 },
+    "androidDevice": "Medium_Phone_API_36.1 / Android 16 emulator",
+    "firstAndroidAttempt": "1 of 36 failed in GameFlowTest.normalGesturesDayProgressionAndAtomicSaveRestore with SnapshotStateObserver multithreaded access; no production or assertion changes before retry",
+    "retry": "Same-code targeted GameFlowTest 2/2 passed, then complete Android suite 36/36 passed; root cause not established",
+    "build": ":app:assembleDebug passed",
+    "lint": { "errors": 0, "warnings": 13 },
+    "apkVersionCheckedBy": "aapt dump badging",
+    "localReports": "build/main-merge-20261201/ and standard Gradle JUnit/Lint output directories"
+  },
+  "apk": {
+    "path": "app/build/outputs/apk/debug/app-debug.apk",
+    "localArchivePath": "artifacts/versions/v0.3.1-main-merge-20261201-083dc1f/CatHouseMerge-v0.3.1-debug.apk",
+    "sizeBytes": 38589252,
+    "sha256": "0e3c5613056ecb6fd013b954d667fa66d190d4a81afe2dbca0e80e00a7bc8c94"
+  },
+  "trackedScreenshots": {
+    "docs/design/main-merge-20261201/partial-delivery.png": "d8b442dbdcc11cec89492a7491c85ab5e1873337b42b899638253d84fdf25c11",
+    "docs/design/main-merge-20261201/orders-completed.png": "488edff946098882040985366856548815977a9811135c048c7f30dee7064294"
+  },
+  "localJvmConfigSha256": "6c13aa5ba36690ccfbbb25a8807d01d98c15833e446d7ae82ddc726472cb8ef7",
+  "publication": {
+    "authorizedTarget": "origin/main",
+    "forcePush": false,
+    "gitTagCreated": false,
+    "githubReleaseCreated": false,
+    "apkCommitted": false
+  }
+}
