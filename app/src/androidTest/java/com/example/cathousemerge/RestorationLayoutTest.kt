@@ -39,6 +39,7 @@ class RestorationLayoutTest {
     }
     private fun capture(name: String) {
         compose.waitForIdle()
+        if (!reportScreenshotsEnabled) return
         val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
         val file = File(context.getExternalFilesDir("restoration-screenshots"), "$name.png")
         file.parentFile!!.mkdirs()

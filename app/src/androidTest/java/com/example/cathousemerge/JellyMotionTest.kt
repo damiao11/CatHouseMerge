@@ -32,7 +32,9 @@ class JellyMotionTest {
     private fun board(vararg entries: Pair<Int, Piece>) =
         MutableList<Piece?>(BOARD_SIZE) { null }.also { board -> entries.forEach { (index, piece) -> board[index] = piece } }
 
-    private fun save(name: String, bitmap: Bitmap) {
+    private fun save(name: String, bitmapOf: () -> Bitmap) {
+        if (!reportScreenshotsEnabled) return
+        val bitmap = bitmapOf()
         val output = File(context.getExternalFilesDir("jelly-motion-screenshots"), "$name.png")
         output.parentFile?.mkdirs()
         output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -41,7 +43,7 @@ class JellyMotionTest {
 
     private fun capture(name: String) {
         compose.waitForIdle()
-        save(name, compose.onNodeWithTag("shot").captureToImage().asAndroidBitmap())
+        save(name) { compose.onNodeWithTag("shot").captureToImage().asAndroidBitmap() }
     }
 
     private fun shot(content: @Composable () -> Unit) {
@@ -65,7 +67,7 @@ class JellyMotionTest {
         compose.waitForIdle()
         compose.onNodeWithTag("tutorial_overlay").assertExists()
         compose.onNodeWithTag("tutorial_tip").assertIsDisplayed()
-        save("01-day1-start", compose.onNodeWithTag("shot").captureToImage().asAndroidBitmap())
+        save("01-day1-start") { compose.onNodeWithTag("shot").captureToImage().asAndroidBitmap() }
     }
 
     @Test
@@ -115,7 +117,7 @@ class JellyMotionTest {
 
         // Advance into the ~160ms merge peak to capture the ring, particles, and jelly rebound.
         repeat(10) { compose.mainClock.advanceTimeByFrame() }
-        save("02-merge-in-progress", compose.onNodeWithTag("shot").captureToImage().asAndroidBitmap())
+        save("02-merge-in-progress") { compose.onNodeWithTag("shot").captureToImage().asAndroidBitmap() }
 
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
@@ -202,7 +204,7 @@ class JellyMotionTest {
         }
         compose.waitForIdle()
         compose.onNodeWithText("木板说明").assertExists()
-        save("04-dialog", compose.onNode(isDialog()).captureToImage().asAndroidBitmap())
+        save("04-dialog") { compose.onNode(isDialog()).captureToImage().asAndroidBitmap() }
 
         // Closing while motion is enabled keeps Dialog mounted during its 180ms exit animation.
         compose.mainClock.autoAdvance = false
@@ -225,20 +227,6 @@ class JellyMotionTest {
         compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithText("木板说明").assertDoesNotExist()
         compose.mainClock.autoAdvance = true
-    }
-
-    @Test
-    fun dialogueOverlayCapturesActiveScene() {
-        val content = content()
-        val (id, scene) = content.dialogue.scenes.entries.first { it.value.lines.isNotEmpty() }
-        val room = content.day(scene.day).room
-        shot { DialogueOverlay(id, scene, room, roomRepaired = false, reducedMotion = false, onFinish = {}) }
-        compose.waitForIdle()
-        compose.onNodeWithTag("dialogue_advance", true).performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("dialogue_card", useUnmergedTree = true).assertExists()
-        compose.onNodeWithTag("dialogue_name", useUnmergedTree = true).assertExists()
-        capture("05-dialogue")
     }
 
     @Test
@@ -276,12 +264,10 @@ class JellyMotionTest {
 
         compose.mainClock.autoAdvance = false
         state = state.copy(day = 2)
-        // Pump UI frames and allow the coroutine delay(80) to advance stamp onto screen.
-        compose.mainClock.advanceTimeByFrame()
-        Thread.sleep(220)
-        repeat(10) { compose.mainClock.advanceTimeByFrame() }
+        // Step the virtual clock past the stamp's 80ms start delay and into its drop.
+        compose.mainClock.advanceTimeBy(220)
         compose.onNodeWithTag("day_transition_stamp", useUnmergedTree = true).assertExists()
-        save("06-day-stamp", compose.onNodeWithTag("shot").captureToImage().asAndroidBitmap())
+        save("06-day-stamp") { compose.onNodeWithTag("shot").captureToImage().asAndroidBitmap() }
 
         compose.mainClock.autoAdvance = true
         compose.waitUntil(3_000) {

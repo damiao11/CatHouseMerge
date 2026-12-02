@@ -36,6 +36,7 @@ class UiV1MigrationTest {
         builtDays = (1 until day).toSet(), seenDialogue = content.dialogue.scenes.keys, tutorialDone = true, nextUid = 3)
     private fun capture(name: String) {
         compose.waitForIdle()
+        if (!reportScreenshotsEnabled) return
         val bitmap = compose.onNodeWithTag("migration_preview").captureToImage().asAndroidBitmap()
         val output = File(context.getExternalFilesDir("ui-v1-screenshots"), "$name.png")
         output.parentFile!!.mkdirs()
