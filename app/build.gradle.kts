@@ -25,6 +25,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // SoundPool and MediaPlayer open audio through file descriptors, which needs uncompressed entries.
+    androidResources { noCompress += "ogg" }
     sourceSets["main"].assets.directories.add(layout.buildDirectory.dir("generated/game-assets").get().asFile.path)
     sourceSets["main"].res.directories.add(layout.buildDirectory.dir("generated/game-res").get().asFile.path)
 }
@@ -32,6 +34,11 @@ android {
 val prepareGameAssets by tasks.registering(Sync::class) {
     from(rootProject.file("android-assets/rooms")) { into("rooms") }
     from(rootProject.file("android-assets/scenes")) { into("scenes") }
+    // Music, ambience and sound effects (docs/15); the manifest and README stay out of the APK.
+    from(rootProject.file("android-assets/audio")) {
+        include("**/*.ogg")
+        into("audio")
+    }
     from(rootProject.file("docs/data")) {
         include("*.json")
         into("content")

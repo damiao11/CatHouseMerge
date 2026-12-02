@@ -1,5 +1,6 @@
 package com.example.cathousemerge.ui
 
+import com.example.cathousemerge.audio.LocalGameAudio
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.foundation.background
@@ -314,6 +315,7 @@ internal fun AlmanacScreen(content: GameContent, state: GameState, onBack: () ->
 @Composable
 internal fun SettingsScreen(settings: GameSettings, onSettings: (GameSettings) -> Unit, onReset: () -> Unit, onBack: () -> Unit) {
     ProvideMotion(settings) {
+    val audio = LocalGameAudio.current
     var confirmReset by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         GameBackground(Modifier.matchParentSize())
@@ -324,21 +326,21 @@ internal fun SettingsScreen(settings: GameSettings, onSettings: (GameSettings) -
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text("声音", style = MaterialTheme.typography.titleLarge, color = Ink)
                         Spacer(Modifier.height(6.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("音效音量", style = MaterialTheme.typography.bodyMedium, color = Ink)
-                            Text("${(settings.soundVolume * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium, color = Muted)
+                        VolumeRow("音乐音量", settings.musicVolume, "music_volume") { onSettings(settings.copy(musicVolume = it)) }
+                        // Releasing the effects slider plays one tap so the new level can be heard.
+                        VolumeRow("音效音量", settings.soundVolume, "sound_volume", onFinished = { audio.play(Sfx.UI_TAP) }) {
+                            onSettings(settings.copy(soundVolume = it))
                         }
-                        Slider(settings.soundVolume, { onSettings(settings.copy(soundVolume = it)) }, Modifier.testTag("sound_volume"), colors = gameSliderColors())
                     }
                 }
                 GamePanel(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                         SettingToggleRow("触感反馈", "合成与交付时轻轻提醒") {
-                            Switch(settings.haptics, { onSettings(settings.copy(haptics = it)) }, Modifier.testTag("haptics_toggle"), colors = gameSwitchColors())
+                            Switch(settings.haptics, { audio.play(Sfx.UI_TOGGLE); onSettings(settings.copy(haptics = it)) }, Modifier.testTag("haptics_toggle"), colors = gameSwitchColors())
                         }
                         HorizontalDivider(color = Line)
                         SettingToggleRow("减少动态效果", "缩短转场，关闭打字机效果") {
-                            Switch(settings.reducedMotion, { onSettings(settings.copy(reducedMotion = it)) }, Modifier.testTag("motion_toggle"), colors = gameSwitchColors())
+                            Switch(settings.reducedMotion, { audio.play(Sfx.UI_TOGGLE); onSettings(settings.copy(reducedMotion = it)) }, Modifier.testTag("motion_toggle"), colors = gameSwitchColors())
                         }
                     }
                 }
@@ -369,6 +371,15 @@ internal fun SettingsScreen(settings: GameSettings, onSettings: (GameSettings) -
         dismiss = { GameSecondaryButton("继续住在这里", { confirmReset = false }, Modifier.fillMaxWidth()) },
     )
     }
+}
+
+@Composable
+private fun VolumeRow(title: String, value: Float, tag: String, onFinished: () -> Unit = {}, onChange: (Float) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(title, style = MaterialTheme.typography.bodyMedium, color = Ink)
+        Text(if (value <= 0f) "关闭" else "${(value * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium, color = Muted)
+    }
+    Slider(value, onChange, Modifier.testTag(tag).semantics { contentDescription = title }, onValueChangeFinished = onFinished, colors = gameSliderColors())
 }
 
 @Composable

@@ -167,6 +167,31 @@
 - **预加载时机**：启动画面，别在进主界面时才加载（会卡一下）。
 - **低端机兜底**：如果 `SoundPool` 加载失败，退化成只播 BGM，不崩。
 
+### 7.1 当前实现（2026-12-02）
+
+| 部分 | 位置 | 做法 |
+|---|---|---|
+| 打包 | `app/build.gradle.kts` 的 `prepareGameAssets` | 把 `android-assets/audio/**/*.ogg` 同步到 APK 的 `assets/audio/`；`noCompress += "ogg"`，保证能按文件描述符读取。manifest 与 README 不进包 |
+| 触发规则 | `core/.../game/SoundCues.kt` | 纯函数：由「动作 + 前后状态 + 引擎结果」得出要播的音效和 sting；BGM / 环境声按天数与是否在封面选择。`:core:test` 的 `SoundCuesTest` 覆盖 |
+| 播放 | `app/.../audio/GameAudio.kt` | `SoundPool`（8 路，60ms 防连发，±3% 变调）；音乐、环境声各一个循环 `MediaPlayer`，切换 300ms 交叉淡化；对话时音乐 200ms 压到 -6dB、400ms 恢复；sting 播放时音乐压低；申请音频焦点，退到后台或失去焦点时暂停 |
+| 界面接线 | `GameSkin.kt`、`DialogueOverlay.kt`、`CatHouseApp.kt`、`BoardScreen.kt` | 按钮 `ui_tap`，返回 `ui_back`，弹窗 `ui_panel_open/close`，开关 `ui_toggle`，拖起 `item_pick`；对话弹出 `dialog_open`，每只猫在一段对话里第一次开口时叫一声，打字机每 3 字 `text_blip` |
+| 设置 | `SettingsRepository` | 音乐、音效两个音量滑块分开存（`music_volume` / `sound_volume`），拖到 0 即关闭；音乐为 0 时循环暂停，不在后台空转 |
+
+触发对应（引擎动作）：
+
+| 动作 | 成功 | 被拒绝 |
+|---|---|---|
+| 点生成器 | `gen_tap_<材质>`（灯具链用 `glass`）；用掉最后一点体力再加 `energy_empty` | 没体力 `energy_empty`；棋盘满 `gen_blocked` |
+| 拖动 | 合成按结果等级 `merge_low`（≤2）/ `mid`（3–4）/ `high`（5–6）；生成器合成 `gen_upgrade`；移到空格 `item_drop` | `merge_invalid` |
+| 领取气泡 / 收仓 / 取出 | `bubble_place` / `store_item` / `retrieve_item` | 仓库满 `warehouse_full`，其他 `ui_error` |
+| 交付 | `order_complete` | `ui_error` |
+| 建造 | 第 1、2 步 `build_step`；整间揭幕 `build_reveal`；第 6/12/18 天另播 `sting_chapter` | `ui_error` |
+| 下一天 | 体力 +20 时 `energy_gain`；第 24 天结束播 `sting_ending` | `ui_error` |
+| 卖出 / 扩仓 | `coin_fly` | `ui_error` |
+| 任意动作后 | 气泡里出现新工具 `bubble_appear`；某条订单刚好凑齐 `order_ready` | — |
+
+已知差异：`energy_gain` 不在每 2 分钟自然恢复时播放（避免无操作时突然出声）；「同类合成音最多 3 个」没有单独限制，只靠 8 路上限与 60ms 防连发；BGM 用 `MediaPlayer.isLooping`，未读取 Ogg 里的 `LOOPSTART/LOOPEND`。模拟器上 41 条音效全部解码约 27 秒（逐条初始化 Vorbis 解码器），因此按「按钮、对话、猫叫、首批合成」优先加载，前 12 条约 5 秒内就绪。
+
 ## 8. 免费素材来源
 
 | 站点 | 适合 | 注意 |
@@ -198,8 +223,8 @@ cat_orange, cat_calico, text_blip, bgm_day
 - [ ] 静音后游戏仍可完整进行
 - [ ] BGM 循环接缝处没有"啪"的爆音
 - [ ] 对话弹出时 BGM 会压低，结束后恢复
-- [ ] 音频总量 < 6MB
-- [ ] 所有素材来源已记录
+- [x] 音频总量 < 6MB（`android-assets/audio` 共 5.0MB）
+- [x] 所有素材来源已记录（[CREDITS.md](../CREDITS.md)）
 
 ## 11. 怎么真的做出来
 
