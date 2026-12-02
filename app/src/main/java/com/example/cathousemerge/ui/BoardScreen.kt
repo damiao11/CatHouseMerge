@@ -36,7 +36,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.graphicsLayer
@@ -64,8 +69,11 @@ import com.example.cathousemerge.game.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 internal fun BoardScreen(
@@ -347,7 +355,7 @@ internal fun BoardScreen(
                             Text(headingText, Modifier.weight(1f, fill = false), fontSize = headingSize.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Icon(Icons.Outlined.Info, "物品说明", Modifier.padding(start = 3.dp).size(20.dp).background(Color(0xFF66BADD), RoundedCornerShape(4.dp)).clickable { showInfo = true }, tint = CardPaper)
                         }
-                        if (sellVisible && piece != null) {
+                        if (sellVisible) {
                             val price = (content.itemById[piece.itemId]?.value?.div(2) ?: 1).coerceAtLeast(1)
                             val sellInteraction = remember { MutableInteractionSource() }
                             Column(Modifier.align(Alignment.CenterEnd).padding(end = 5.dp).width(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -410,30 +418,43 @@ internal fun BoardScreen(
                 }
             }
         }
-        if (sellConfirm && piece?.kind == PieceKind.ITEM) {
-            val price = (content.itemById[piece.itemId]?.value?.div(2) ?: 1).coerceAtLeast(1)
-            GameDialog(
-                onDismissRequest = { sellConfirm = false },
-                title = "正被订单需要",
-                content = { Text("${pieceName(piece, content)} ${piece.level}级正被订单需要，确定卖出吗？", style = MaterialTheme.typography.bodyMedium, color = Ink) },
-                confirm = {
-                    GamePrimaryButton("卖出 · ${price}金币", {
-                        boardMotion.recordLeaveTarget(piece.uid, toCoins = true)
-                        selected?.let { onAction(GameAction.Sell(it)) }
-                        selected = null
-                        sellConfirm = false
-                    }, Modifier.fillMaxWidth().testTag("confirm_sell"))
-                },
-                dismiss = { GameSecondaryButton("留着", { sellConfirm = false }, Modifier.fillMaxWidth()) },
-            )
-        }
-        if (showInfo && piece != null) GameDialog(
-            onDismissRequest = { showInfo = false },
-            title = "${pieceName(piece, content)} ${piece.level}级",
+        val sellTarget = piece?.takeIf { it.kind == PieceKind.ITEM }
+        var lastSellPiece by remember { mutableStateOf<Piece?>(null) }
+        if (sellConfirm && sellTarget != null) lastSellPiece = sellTarget
+        val activeSellPiece = sellTarget ?: lastSellPiece
+        GameDialog(
+            visible = sellConfirm && sellTarget != null,
+            onDismissRequest = { sellConfirm = false },
+            title = "正被订单需要",
             content = {
-                Text(itemDescription(piece, content), style = MaterialTheme.typography.bodyMedium, color = Ink)
-                Text("同种同级物品可合成。仓库开放后，将物品拖到右下角仓库入口存放；订单只认棋盘上的物品。",
-                    style = MaterialTheme.typography.bodySmall, color = Muted)
+                activeSellPiece?.let { p ->
+                    Text("${pieceName(p, content)} ${p.level}级正被订单需要，确定卖出吗？", style = MaterialTheme.typography.bodyMedium, color = Ink)
+                }
+            },
+            confirm = {
+                val price = activeSellPiece?.let { (content.itemById[it.itemId]?.value?.div(2) ?: 1).coerceAtLeast(1) } ?: 1
+                GamePrimaryButton("卖出 · ${price}金币", {
+                    activeSellPiece?.let { boardMotion.recordLeaveTarget(it.uid, toCoins = true) }
+                    selected?.let { onAction(GameAction.Sell(it)) }
+                    selected = null
+                    sellConfirm = false
+                }, Modifier.fillMaxWidth().testTag("confirm_sell"))
+            },
+            dismiss = { GameSecondaryButton("留着", { sellConfirm = false }, Modifier.fillMaxWidth()) },
+        )
+        var lastInfoPiece by remember { mutableStateOf<Piece?>(null) }
+        if (showInfo && piece != null) lastInfoPiece = piece
+        val activeInfoPiece = piece ?: lastInfoPiece
+        GameDialog(
+            visible = showInfo && piece != null,
+            onDismissRequest = { showInfo = false },
+            title = activeInfoPiece?.let { "${pieceName(it, content)} ${it.level}级" }.orEmpty(),
+            content = {
+                activeInfoPiece?.let { p ->
+                    Text(itemDescription(p, content), style = MaterialTheme.typography.bodyMedium, color = Ink)
+                    Text("同种同级物品可合成。仓库开放后，将物品拖到右下角仓库入口存放；订单只认棋盘上的物品。",
+                        style = MaterialTheme.typography.bodySmall, color = Muted)
+                }
             },
             confirm = { GamePrimaryButton("知道了", { showInfo = false }, Modifier.fillMaxWidth()) },
         )
@@ -1063,10 +1084,31 @@ private fun firstMergePair(board: List<Piece?>): Pair<Int, Int>? {
 @Composable
 private fun TutorialOverlay(guide: TutorialGuide, boardRect: Rect, bubbleRect: Rect, origin: Offset, reducedMotion: Boolean) {
     if (boardRect.width <= 0f && bubbleRect.width <= 0f) return
+    val motionEnabled = LocalMotionEnabled.current && !reducedMotion
     BoxWithConstraints(Modifier.fillMaxSize().testTag("tutorial_overlay")) {
         val density = LocalDensity.current
-        val breath = if (reducedMotion) null else rememberInfiniteTransition(label = "tutorial")
-            .animateFloat(1f, 1.06f, infiniteRepeatable(tween(760), RepeatMode.Reverse), label = "tutorialBreath")
+        val drawn = remember(guide, motionEnabled) { Animatable(if (motionEnabled) 0f else 1f) }
+        LaunchedEffect(guide, motionEnabled) {
+            if (!motionEnabled) {
+                drawn.snapTo(1f)
+            } else {
+                drawn.snapTo(0f)
+                val startMs = withFrameMillis { it }
+                while (true) {
+                    val raw = ((withFrameMillis { it } - startMs).toFloat() / Motion.PANEL).coerceIn(0f, 1f)
+                    drawn.snapTo(Motion.smoothstep(raw))
+                    if (raw >= 1f) break
+                }
+            }
+        }
+        val breathScale = if (motionEnabled) {
+            rememberInfiniteTransition(label = "tutorialBreath").animateFloat(
+                initialValue = 1f,
+                targetValue = 1.05f,
+                animationSpec = infiniteRepeatable(tween(760), RepeatMode.Reverse),
+                label = "tutorialScale",
+            ).value
+        } else 1f
         val cell = if (boardRect.width > 0f) boardRect.width / BOARD_COLS else 0f
         val highlights = buildList {
             if (guide.highlightBubble && bubbleRect.width > 0f) {
@@ -1078,15 +1120,27 @@ private fun TutorialOverlay(guide: TutorialGuide, boardRect: Rect, bubbleRect: R
                 add(Rect(left, top, left + cell, top + cell))
             }
         }
-        highlights.forEach { target ->
-            Box(Modifier.offset { IntOffset(target.left.roundToInt(), target.top.roundToInt()) }
-                .size(with(density) { target.width.toDp() }, with(density) { target.height.toDp() })
-                .graphicsLayer {
-                    val pulse = breath?.value ?: 1f
-                    scaleX = pulse
-                    scaleY = pulse
-                }
-                .border(2.dp, SelectionYellow, RoundedCornerShape(10.dp)))
+        highlights.forEachIndexed { idx, target ->
+            val seed = idx * 131L + (guide.cells.getOrNull(idx) ?: 0) * 17L + 7L
+            Canvas(
+                Modifier.offset { IntOffset(target.left.roundToInt(), target.top.roundToInt()) }
+                    .size(with(density) { target.width.toDp() }, with(density) { target.height.toDp() })
+                    .graphicsLayer {
+                        val pulse = if (drawn.value >= 1f) breathScale else 1f
+                        scaleX = pulse
+                        scaleY = pulse
+                    },
+            ) {
+                val loop = buildInkRingPath(size.width, size.height, 2.dp.toPx(), seed)
+                val pm = PathMeasure().apply { setPath(loop, false) }
+                val partial = Path()
+                pm.getSegment(0f, pm.length * drawn.value.coerceIn(0f, 1f), partial, true)
+                drawPath(
+                    path = partial,
+                    color = SelectionYellow,
+                    style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+            }
         }
         val anchor = highlights.firstOrNull() ?: return@BoxWithConstraints
         val gap = with(density) { 6.dp.toPx() }
@@ -1148,4 +1202,34 @@ private fun DragPreviewOverlay(preview: State<DragPreview?>, screenOrigin: Offse
                 rotationZ = tilt.value
             },
     )
+}
+
+private fun buildInkRingPath(width: Float, height: Float, padPx: Float, seed: Long): Path {
+    var s = seed xor 0x5DEECE66DL
+    fun nextSigned(): Float {
+        s = s * 6364136223846793005L + 1442695040888963407L
+        return (((s ushr 40) and 0xFFFFFFL).toFloat() / 0x1000000L.toFloat()) * 2f - 1f
+    }
+    val n = 20
+    val cx = width / 2f
+    val cy = height / 2f
+    val rx = width / 2f + padPx
+    val ry = height / 2f + padPx
+    val wobble = padPx * 0.9f
+    val pts = Array(n) { i ->
+        val angle = (2f * PI.toFloat() * i) / n
+        val rJitter = wobble * nextSigned()
+        Offset(cx + (rx + rJitter) * cos(angle), cy + (ry + rJitter) * sin(angle))
+    }
+    return Path().apply {
+        val startMid = Offset((pts[n - 1].x + pts[0].x) / 2f, (pts[n - 1].y + pts[0].y) / 2f)
+        moveTo(startMid.x, startMid.y)
+        for (i in 0 until n) {
+            val curr = pts[i]
+            val next = pts[(i + 1) % n]
+            val mid = Offset((curr.x + next.x) / 2f, (curr.y + next.y) / 2f)
+            quadraticTo(curr.x, curr.y, mid.x, mid.y)
+        }
+        close()
+    }
 }

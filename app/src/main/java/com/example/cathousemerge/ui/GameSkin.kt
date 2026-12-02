@@ -1,5 +1,9 @@
 package com.example.cathousemerge.ui
 
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +21,8 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +36,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -42,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import com.example.cathousemerge.game.*
 
 internal val BoardBlue = Color(0xFF91C2D0)
@@ -261,9 +269,11 @@ internal fun gameSliderColors(): SliderColors = SliderDefaults.colors(
 /**
  * Cream panel dialog: title, scrollable body, then confirm (and optional dismiss) buttons.
  * Pass `Modifier.fillMaxWidth()` on the buttons so both slots share the row evenly.
+ * Remains mounted during exit transition when motion is enabled.
  */
 @Composable
 internal fun GameDialog(
+    visible: Boolean,
     onDismissRequest: () -> Unit,
     title: String,
     content: @Composable ColumnScope.() -> Unit,
@@ -271,13 +281,71 @@ internal fun GameDialog(
     dismiss: (@Composable () -> Unit)? = null,
     icon: (@Composable () -> Unit)? = null,
 ) {
+    val motionEnabled = LocalMotionEnabled.current
+    val visibleState = remember { MutableTransitionState(false) }
+    visibleState.targetState = visible
+    val shouldMount = if (!motionEnabled) visible else (visibleState.currentState || visibleState.targetState || !visibleState.isIdle)
+    if (!shouldMount) return
+
+    val transition = rememberTransition(visibleState, label = "gameDialog")
+    val scrimAlpha by transition.animateFloat(
+        transitionSpec = {
+            when {
+                !motionEnabled -> snap()
+                targetState -> Motion.glide(Motion.NORMAL)
+                else -> Motion.glide(Motion.QUICK)
+            }
+        },
+        label = "dialogScrim",
+    ) { shown -> if (shown) 0.40f else 0f }
+    val panelAlpha by transition.animateFloat(
+        transitionSpec = {
+            when {
+                !motionEnabled -> snap()
+                targetState -> Motion.glide(Motion.NORMAL)
+                else -> Motion.glide(Motion.QUICK)
+            }
+        },
+        label = "dialogAlpha",
+    ) { shown -> if (shown) 1f else 0f }
+    val panelScale by transition.animateFloat(
+        transitionSpec = {
+            when {
+                !motionEnabled -> snap()
+                targetState -> Motion.settle(Motion.PANEL)
+                else -> Motion.glide(Motion.QUICK)
+            }
+        },
+        label = "dialogScale",
+    ) { shown -> if (shown) 1f else if (visible) 0.90f else 0.95f }
+
     Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect { dialogWindow?.setDimAmount(0f) }
         Box(Modifier.fillMaxSize()) {
             // Keeping the window-filling layout bounded means long bodies scroll instead of overflowing;
             // an explicit scrim restores the tap-outside-to-dismiss behaviour of the old dialogs.
-            Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { onDismissRequest() } })
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .drawBehind { drawRect(Color.Black.copy(alpha = if (motionEnabled) scrimAlpha else 0.40f)) }
+                    .pointerInput(Unit) { detectTapGestures { onDismissRequest() } },
+            )
             Box(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 32.dp), contentAlignment = Alignment.Center) {
-                GamePanel(Modifier.widthIn(max = 420.dp).fillMaxWidth().pointerInput(Unit) { detectTapGestures { } }, radius = 20.dp) {
+                GamePanel(
+                    Modifier
+                        .widthIn(max = 420.dp)
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            if (motionEnabled) {
+                                scaleX = panelScale
+                                scaleY = panelScale
+                                alpha = panelAlpha
+                            }
+                        }
+                        .pointerInput(Unit) { detectTapGestures { } },
+                    radius = 20.dp,
+                ) {
                     Column(Modifier.padding(20.dp)) {
                         if (icon != null) {
                             Box(Modifier.fillMaxWidth().padding(bottom = 12.dp), contentAlignment = Alignment.Center) { icon() }
