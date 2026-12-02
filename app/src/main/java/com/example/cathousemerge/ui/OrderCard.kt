@@ -1,5 +1,6 @@
 package com.example.cathousemerge.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,10 +11,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -68,7 +74,22 @@ internal fun OrderCard(
     val itemsWidth = width - 16.dp - avatarSize - 16.dp - 64.dp
     val perItem = (itemsWidth - 4.dp * (order.req.size - 1).coerceAtLeast(0)) / order.req.size.coerceAtLeast(1)
     val itemSize = minOf(specItemSize, perItem).coerceAtLeast(24.dp)
-    GamePanel(Modifier.width(width).height(104.dp).testTag("order_${order.id}")
+    val motionEnabled = LocalMotionEnabled.current
+    val density = LocalDensity.current
+    var shakeTrigger by remember { mutableIntStateOf(0) }
+    val shakeX = remember { Animatable(0f) }
+    LaunchedEffect(shakeTrigger, motionEnabled) {
+        if (shakeTrigger > 0 && motionEnabled) {
+            val velocity = with(density) { 6.dp.toPx() } * 85f
+            shakeX.snapTo(0f)
+            shakeX.animateTo(0f, Motion.shake(), initialVelocity = velocity)
+        } else {
+            shakeX.snapTo(0f)
+        }
+    }
+    GamePanel(Modifier.width(width).height(104.dp)
+        .graphicsLayer { translationX = shakeX.value }
+        .testTag("order_${order.id}")
         .semantics { stateDescription = if (done) "已交付" else if (ready) "可交付" else "进行中" }) {
         Row(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -106,7 +127,10 @@ internal fun OrderCard(
             Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val deliverInteraction = remember { MutableInteractionSource() }
                 Box(Modifier.fillMaxWidth().height(44.dp)
-                    .clickable(interactionSource = deliverInteraction, indication = null, enabled = !done, role = Role.Button, onClick = onClick)
+                    .clickable(interactionSource = deliverInteraction, indication = null, enabled = !done, role = Role.Button) {
+                        if (!ready && !done) shakeTrigger++
+                        onClick()
+                    }
                     .testTag("deliver_${order.id}")) {
                     GamePanel(
                         Modifier.fillMaxSize(),

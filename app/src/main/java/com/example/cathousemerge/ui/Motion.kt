@@ -2,12 +2,24 @@ package com.example.cathousemerge.ui
 
 import android.content.Context
 import android.provider.Settings
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -19,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
@@ -31,7 +44,10 @@ import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -286,6 +302,63 @@ private class PressableNode(
         drawContent()
         if (isPressed && !currentValueOf(LocalMotionEnabled)) {
             drawRect(Ink.copy(alpha = 0.08f))
+        }
+    }
+}
+
+@Composable
+internal fun RollingNumber(
+    value: Int,
+    modifier: Modifier = Modifier,
+    style: TextStyle = LocalTextStyle.current,
+    color: Color = Color.Unspecified,
+    fontSize: TextUnit = TextUnit.Unspecified,
+    lineHeight: TextUnit = TextUnit.Unspecified,
+    fontWeight: FontWeight? = null,
+) {
+    val motionEnabled = LocalMotionEnabled.current
+    val tnumStyle = style.copy(fontFeatureSettings = "tnum")
+    if (!motionEnabled) {
+        Text(
+            text = value.toString(),
+            modifier = modifier,
+            style = tnumStyle,
+            color = color,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            fontWeight = fontWeight,
+            maxLines = 1,
+            softWrap = false,
+        )
+    } else {
+        AnimatedContent(
+            targetState = value,
+            modifier = modifier.animateContentSize(Motion.settle(Motion.PANEL)),
+            transitionSpec = {
+                val spec = Motion.settle<androidx.compose.ui.unit.IntOffset>(Motion.PANEL)
+                val enterFade = fadeIn(Motion.glide(Motion.NORMAL))
+                val exitFade = fadeOut(Motion.glide(Motion.QUICK))
+                val transform = when {
+                    targetState > initialState ->
+                        (slideInVertically(spec) { it } + enterFade) togetherWith (slideOutVertically(spec) { -it } + exitFade)
+                    targetState < initialState ->
+                        (slideInVertically(spec) { -it } + enterFade) togetherWith (slideOutVertically(spec) { it } + exitFade)
+                    else -> EnterTransition.None togetherWith ExitTransition.None
+                }
+                transform using SizeTransform(clip = true)
+            },
+            label = "rollingNumber",
+        ) { target ->
+            Text(
+                text = target.toString(),
+                style = tnumStyle,
+                color = color,
+                fontSize = fontSize,
+                lineHeight = lineHeight,
+                fontWeight = fontWeight,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }

@@ -9,6 +9,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -186,9 +189,13 @@ fun CatHouseApp(
                         },
                     )
                 }
+                val toastDensity = LocalDensity.current
                 AnimatedVisibility(toastVisible && dialogueId == null && !choicePending,
                     Modifier.align(Alignment.Center).offset(y = (-32).dp).widthIn(max = 300.dp).fillMaxWidth().padding(horizontal = 16.dp),
-                    enter = fadeIn(tween(if (!motionEnabled) 0 else 100)), exit = fadeOut(tween(if (!motionEnabled) 0 else 220))) {
+                    enter = if (!motionEnabled) fadeIn(tween(0)) else fadeIn(tween(100)) +
+                        scaleIn(Motion.settle(Motion.PANEL), initialScale = 0.9f) +
+                        slideInVertically(Motion.settle(Motion.PANEL)) { with(toastDensity) { 8.dp.roundToPx() } },
+                    exit = fadeOut(tween(if (!motionEnabled) 0 else 220))) {
                     // Passive feedback deliberately has no click/pointer handler, so it never blocks the game.
                     GamePanel(Modifier.testTag("game_toast").semantics { liveRegion = LiveRegionMode.Polite }) {
                         Text(toastText, Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), color = Ink,

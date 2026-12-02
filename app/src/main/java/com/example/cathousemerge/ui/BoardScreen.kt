@@ -84,6 +84,12 @@ internal fun BoardScreen(
     val dragPreview = remember { mutableStateOf<DragPreview?>(null) }
     val boardMotion = remember { BoardMotionState() }
     val motionScope = rememberCoroutineScope()
+    val coinsJelly = remember { JellyScale(1f) }
+    val orderCenters = remember { mutableStateMapOf<String, Offset>() }
+    val flyingCoins = remember { mutableStateListOf<FlyingCoin>() }
+    var coinFrameTimeMs by remember { mutableLongStateOf(0L) }
+    var nextCoinId by remember { mutableLongStateOf(1L) }
+    val density = LocalDensity.current
     val demands = remember(state.board, state.delivered, state.day, content) { engine.itemDemandFeedback(state) }
     var lastInteractionAt by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
     var generatorTaps by remember { mutableStateOf(emptyMap<Long, Long>()) }
@@ -103,6 +109,19 @@ internal fun BoardScreen(
     var sellConfirm by remember(state.day) { mutableStateOf(false) }
     LaunchedEffect(state.board, state.tutorialDone) {
         if (!state.tutorialDone && state.board.any { it?.kind == PieceKind.ITEM && it.level > 1 }) onAction(GameAction.TutorialComplete)
+    }
+    LaunchedEffect(flyingCoins.isNotEmpty(), motionEnabled) {
+        if (!motionEnabled || flyingCoins.isEmpty()) {
+            flyingCoins.clear()
+            return@LaunchedEffect
+        }
+        while (flyingCoins.isNotEmpty()) {
+            withFrameMillis {
+                val nowMs = SystemClock.uptimeMillis()
+                coinFrameTimeMs = nowMs
+                flyingCoins.removeAll { nowMs >= it.startTimeMs + it.durationMs }
+            }
+        }
     }
     val piece = selected?.let { state.board.getOrNull(it) }
     val warehouseReachPx = with(LocalDensity.current) { 16.dp.toPx() }
@@ -144,7 +163,7 @@ internal fun BoardScreen(
                     }
                 }
                 BoardEnergy(state.energy, state.energyAt, Modifier.weight(1.15f))
-                BoardCoins(state.coins, Modifier.weight(1f).onGloballyPositioned { coinsRect = it.boundsInRoot() })
+                BoardCoins(state.coins, coinsJelly, Modifier.weight(1f).onGloballyPositioned { coinsRect = it.boundsInRoot() })
                 GameSquareButton(Icons.Outlined.Pets, "猫图鉴", Modifier.width(40.dp).fillMaxHeight().testTag("almanac_open")) { onNavigate("almanac") }
                 GameSquareButton(Icons.Outlined.Settings, "设置", Modifier.width(40.dp).fillMaxHeight().testTag("settings_open")) { onNavigate("settings") }
             }
@@ -176,11 +195,18 @@ internal fun BoardScreen(
                         val scope = rememberCoroutineScope()
                         val canScrollForward by remember(ordersScroll) { derivedStateOf { ordersScroll.canScrollForward } }
                         val lastIndex = ((if (state.bubble.isNotEmpty()) 1 else 0) + (if (engine.canAdvance(state)) 1 else 0) + activeOrders.size - 1).coerceAtLeast(0)
+                        val orderFadeIn = if (motionEnabled) Motion.glide<Float>(Motion.NORMAL) else null
+                        val orderPlacement = if (motionEnabled) Motion.settle<IntOffset>(Motion.PANEL) else null
+                        val orderFadeOut = if (motionEnabled) Motion.glide<Float>(Motion.QUICK) else null
                         LazyRow(Modifier.fillMaxSize().testTag("orders"), state = ordersScroll, contentPadding = PaddingValues(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                            if (state.bubble.isNotEmpty()) item(key = "tools") { NewToolCard(state.bubble, boardRect, { newToolRect = it }, onAction) { dragPreview.value = it } }
+                            if (state.bubble.isNotEmpty()) item(key = "tools") {
+                                Box(Modifier.animateItem(orderFadeIn, orderPlacement, orderFadeOut)) {
+                                    NewToolCard(state.bubble, boardRect, { newToolRect = it }, onAction) { dragPreview.value = it }
+                                }
+                            }
                             if (engine.canAdvance(state)) item(key = "advance") {
                                 val summaryInteraction = remember { MutableInteractionSource() }
-                                GamePanel(Modifier.width(156.dp).height(104.dp).testTag("summary_open").clickable(interactionSource = summaryInteraction, indication = null) { onNavigate("summary") }, color = DemandSatisfied, interactionSource = summaryInteraction) {
+                                GamePanel(Modifier.animateItem(orderFadeIn, orderPlacement, orderFadeOut).width(156.dp).height(104.dp).testTag("summary_open").clickable(interactionSource = summaryInteraction, indication = null) { onNavigate("summary") }, color = DemandSatisfied, interactionSource = summaryInteraction) {
                                     Column(Modifier.align(Alignment.Center).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                         Icon(Icons.Outlined.CheckCircle, null, Modifier.size(24.dp), tint = Leaf)
                                         Text(if (state.day == 24) "看看新家" else "结束这一天", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Leaf)
@@ -189,7 +215,30 @@ internal fun BoardScreen(
                                 }
                             }
                             items(activeOrders, key = OrderDef::id) { order ->
-                                OrderCard(content, state, order, engine.orderProgress(state, order), engine.isOrderReady(state, order), cardW) { onAction(GameAction.Deliver(order.id)) }
+                                Box(Modifier.animateItem(orderFadeIn, orderPlacement, orderFadeOut).onGloballyPositioned { orderCenters[order.id] = it.boundsInRoot().center }) {
+                                    OrderCard(content, state, order, engine.orderProgress(state, order), engine.isOrderReady(state, order), cardW) {
+                                        if (motionEnabled && engine.isOrderReady(state, order) && coinsRect.width > 0f) {
+                                            val startLocal = (orderCenters[order.id] ?: coinsRect.center) - screenOrigin
+                                            val endLocal = coinsRect.center - screenOrigin
+                                            val count = (order.reward / 25).coerceIn(3, 5)
+                                            val nowMs = SystemClock.uptimeMillis()
+                                            coinFrameTimeMs = nowMs
+                                            repeat(count) { i ->
+                                                flyingCoins += FlyingCoin(
+                                                    id = nextCoinId++,
+                                                    start = startLocal,
+                                                    end = endLocal,
+                                                    startTimeMs = nowMs + i * 40L,
+                                                )
+                                            }
+                                            motionScope.launch {
+                                                delay(500L + (count - 1) * 40L)
+                                                coinsJelly.pop(1.12f, 0.90f, Motion.NORMAL)
+                                            }
+                                        }
+                                        onAction(GameAction.Deliver(order.id))
+                                    }
+                                }
                             }
                         }
                         // The hint sits in the vertical middle so it never covers the deliver button or the reward.
@@ -235,7 +284,11 @@ internal fun BoardScreen(
                     val tapped = state.board[index]
                     if (tapped?.kind == PieceKind.GENERATOR) {
                         boardMotion.recordGeneratorTap(index, tapped.uid)
-                        boardMotion.triggerTapRelease(tapped.uid, isGenerator = true, motionScope, motionEnabled)
+                        if (state.energy > 0 && state.board.none { it == null }) {
+                            boardMotion.triggerShake(tapped.uid, density, motionScope, motionEnabled)
+                        } else {
+                            boardMotion.triggerTapRelease(tapped.uid, isGenerator = true, motionScope, motionEnabled)
+                        }
                         generatorTaps = generatorTaps + (tapped.uid to lastInteractionAt)
                         onAction(GameAction.Spawn(index))
                     } else if (tapped != null) {
@@ -337,6 +390,26 @@ internal fun BoardScreen(
             tutorialGuide(state)?.let { guide -> TutorialOverlay(guide, boardRect, newToolRect, screenOrigin, !motionEnabled) }
         }
         DragPreviewOverlay(dragPreview, screenOrigin)
+        if (flyingCoins.isNotEmpty()) {
+            Canvas(Modifier.fillMaxSize()) {
+                val nowMs = coinFrameTimeMs
+                val arcMax = 42.dp.toPx()
+                val r = 8.dp.toPx()
+                val strokeW = 1.5.dp.toPx()
+                for (coin in flyingCoins) {
+                    if (nowMs < coin.startTimeMs) continue
+                    val t = ((nowMs - coin.startTimeMs).toFloat() / coin.durationMs).coerceIn(0f, 1f)
+                    val eased = Motion.glideEase(t)
+                    val lift = arcMax * 4f * eased * (1f - eased)
+                    val cx = coin.start.x + (coin.end.x - coin.start.x) * eased
+                    val cy = coin.start.y + (coin.end.y - coin.start.y) * eased - lift
+                    val pos = Offset(cx, cy)
+                    drawCircle(Wood, r, pos)
+                    drawCircle(DarkWood, r, pos, style = androidx.compose.ui.graphics.drawscope.Stroke(strokeW))
+                    drawCircle(CardPaper.copy(alpha = 0.7f), r * 0.35f, pos)
+                }
+            }
+        }
         if (sellConfirm && piece?.kind == PieceKind.ITEM) {
             val price = (content.itemById[piece.itemId]?.value?.div(2) ?: 1).coerceAtLeast(1)
             GameDialog(
@@ -381,13 +454,23 @@ private fun FooterEntrance(icon: androidx.compose.ui.graphics.vector.ImageVector
                 subtitle?.let { Text(it, fontSize = 8.sp, lineHeight = 11.sp, color = Muted, maxLines = 2) }
             }
             if (badge) {
-                // A 10dp reminder dot in the corner; the pulse is skipped when motion is reduced.
-                val pulse = if (reducedMotion || !motionEnabled) null else rememberInfiniteTransition(label = "buildBadge")
-                    .animateFloat(0.82f, 1.15f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "buildBadgePulse")
+                val badgeScale = remember { Animatable(if (reducedMotion || !motionEnabled) 1f else 0f) }
+                LaunchedEffect(badge, reducedMotion, motionEnabled) {
+                    if (reducedMotion || !motionEnabled) {
+                        badgeScale.snapTo(1f)
+                    } else {
+                        badgeScale.snapTo(0f)
+                        badgeScale.animateTo(1f, Motion.jellyX(Motion.NORMAL))
+                        while (true) {
+                            delay(2400L)
+                            badgeScale.snapTo(1.22f)
+                            badgeScale.animateTo(1f, Motion.jellyX(Motion.NORMAL))
+                        }
+                    }
+                }
                 Box(Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp).size(10.dp).graphicsLayer {
-                    val scale = pulse?.value ?: 1f
-                    scaleX = scale
-                    scaleY = scale
+                    scaleX = badgeScale.value
+                    scaleY = badgeScale.value
                 }.background(SelectionYellow, CircleShape).border(1.dp, DarkWood, CircleShape).testTag("build_badge"))
             }
         }
@@ -396,8 +479,27 @@ private fun FooterEntrance(icon: androidx.compose.ui.graphics.vector.ImageVector
 
 @Composable
 private fun BoardEnergy(energy: Int, energyAt: Long, modifier: Modifier) {
+    val motionEnabled = LocalMotionEnabled.current
+    val density = LocalDensity.current
     var expanded by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var prevEnergy by remember { mutableIntStateOf(energy) }
+    var showPlusOne by remember { mutableStateOf(false) }
+    val plusProgress = remember { Animatable(0f) }
+
+    LaunchedEffect(energy, motionEnabled) {
+        if (energy == prevEnergy + 1 && motionEnabled) {
+            prevEnergy = energy
+            showPlusOne = true
+            plusProgress.snapTo(0f)
+            plusProgress.animateTo(1f, Motion.glide(600))
+            showPlusOne = false
+        } else {
+            prevEnergy = energy
+            showPlusOne = false
+        }
+    }
+
     LaunchedEffect(energy, energyAt) {
         if (energy >= MAX_ENERGY) return@LaunchedEffect
         while (true) {
@@ -406,32 +508,59 @@ private fun BoardEnergy(energy: Int, energyAt: Long, modifier: Modifier) {
         }
     }
     val countdown = if (energy >= MAX_ENERGY) 0 else ((ENERGY_INTERVAL_MS - (now - energyAt).coerceAtLeast(0) % ENERGY_INTERVAL_MS) / 1000).toInt()
+    val isUrgent = energy < MAX_ENERGY && countdown <= 10
     Box(modifier) {
         GamePanel(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { expanded = true }.semantics { contentDescription = "体力 $energy，下一点恢复倒计时 $countdown 秒" }, radius = 24.dp) {
             Row(Modifier.fillMaxWidth().padding(start = 3.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(23.dp).background(Color(0xFFEAF4FA), CircleShape).border(1.dp, DarkWood, CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Bolt, null, Modifier.size(18.dp), tint = Color(0xFF2F7BAE)) }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(energy.toString(), fontSize = minOf(16f, 20f / LocalDensity.current.fontScale).sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Text(if (energy >= MAX_ENERGY) "已满" else "%02d:%02d".format(countdown / 60, countdown % 60), fontSize = 9.sp, lineHeight = 11.sp, color = Muted, maxLines = 1)
+                    RollingNumber(energy, fontSize = minOf(16f, 20f / LocalDensity.current.fontScale).sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(if (energy >= MAX_ENERGY) "已满" else "%02d:%02d".format(countdown / 60, countdown % 60), fontSize = 9.sp, lineHeight = 11.sp, color = if (isUrgent) Amber else Muted, maxLines = 1)
                 }
             }
+        }
+        if (showPlusOne) {
+            Text(
+                "+1",
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .graphicsLayer {
+                        val t = plusProgress.value
+                        translationY = with(density) { (-16).dp.toPx() } * t
+                        alpha = (1f - t).coerceIn(0f, 1f)
+                    }
+                    .clearAndSetSemantics { },
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Black,
+                color = Leaf,
+            )
         }
         DropdownMenu(expanded, { expanded = false }) { Text("体力 $energy / $MAX_ENERGY", Modifier.padding(16.dp)); Text("每2分钟恢复1点", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall) }
     }
 }
 
 @Composable
-private fun BoardCoins(coins: Int, modifier: Modifier) {
-    GamePanel(modifier.heightIn(min = 44.dp).semantics { contentDescription = "金币 $coins" }, radius = 24.dp) {
+private fun BoardCoins(coins: Int, jelly: JellyScale, modifier: Modifier) {
+    GamePanel(
+        modifier.heightIn(min = 44.dp)
+            .graphicsLayer {
+                scaleX = jelly.x.value
+                scaleY = jelly.y.value
+            }
+            .semantics { contentDescription = "金币 $coins" },
+        radius = 24.dp,
+    ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             GameCoinIcon(size = 20.dp)
             BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 val font = minOf(18f, maxWidth.value / (coins.toString().length.coerceAtLeast(1) * .62f * LocalDensity.current.fontScale)).coerceAtLeast(8f)
-                Text(coins.toString(), fontSize = font.sp, lineHeight = (font + 3).sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                RollingNumber(coins, fontSize = font.sp, lineHeight = (font + 3).sp, fontWeight = FontWeight.Bold)
             }
         }
     }
 }
+
+private data class FlyingCoin(val id: Long, val start: Offset, val end: Offset, val startTimeMs: Long, val durationMs: Long = 500L)
 
 @Composable
 private fun NewToolCard(bubble: List<Piece>, boardRect: Rect, onBounds: (Rect) -> Unit, onAction: (GameAction) -> Unit, onDragPreview: (DragPreview?) -> Unit) {
