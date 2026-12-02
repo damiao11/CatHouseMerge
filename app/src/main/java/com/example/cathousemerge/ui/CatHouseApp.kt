@@ -285,15 +285,15 @@ private fun DayTransitionOverlay(day: Int, onFinish: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { translationY = shakeY.value }
-            .clearAndSetSemantics { },
+            .graphicsLayer { translationY = shakeY.value },
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
                 .matchParentSize()
                 .graphicsLayer { alpha = scrimAlpha.value }
-                .background(Color.Black),
+                .background(Color.Black)
+                .clearAndSetSemantics { },
         )
         Surface(
             Modifier

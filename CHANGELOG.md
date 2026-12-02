@@ -2,6 +2,12 @@
 
 本文件记录可演示版本的变化。Git 提交记录用于追溯代码，版本标签用于定位源码，Release 附件用于保留 APK。尚未发布的改动不冒充已发布版本。
 
+### 2026-12-01 果冻动效实现（`feat/jelly-motion`，0.3.1 / 未合入未发布）
+
+- 基于 `17-动效与交互开发文档` 完成 P1–P5 全阶段实现，应用版本保持 `0.3.1 / versionCode 4`，未修改 `core/`、数值、`docs/data/` 或音画资源。
+- 新增 `ui/Motion.kt` 与 `ui/BoardMotion.kt`：实现四档令牌与 `Glide / Settle / Jelly / shake` 曲线、系统“移除动画”与“减少动态效果”联动、4dp→2dp 实体按键回弹、三层棋盘分离（`CellLayer` / `PieceLayer` / `FxLayer`）、合成闪光光环粒子与邻格挤压、300ms 抛物线产出、拖动 `1.15` 放大与 `±10°` 倾斜、订单 `animateItem` 补位、缺料/板满 3 次晃动、交付 3–5 枚飞金币与数字滚动、体力 `<10s` 琥珀色（`Amber`）与 `+1` 飘字、`GameDialog(visible)` 退场保活与自绘遮罩、对话入场与丝带转场、子页面 24dp 转场、换天印章及教程 `InkRing` 手绘圈。
+- 性能与质量：P2 后 10 连合成 `gfxinfo` 掉帧比例 `97.73% (43/44)`（低于基线 `100.00% (49/49)`）；`:core:test` **54/54**、`:app:connectedDebugAndroidTest` **56/56**（含新增 `JellyMotionTest` 6 项）通过，`:app:lintDebug` 0 错误、18 条历史基线警告（0 条 Kotlin 代码警告），7 张实机截图存放在 `artifacts/jelly-motion-2026-12-01/`，并已回写 `docs/06` §6.9 与 `docs/07` §7.3.2 / §7.3.5。
+
 ### 2026-12-01 合入 main（0.3.1，待验收／未发布）
 
 - 将 `codex/problems-v1` 与 `main` 合并为双亲提交 `083dc1f`，保留两边历史。订单交付后隐藏已完成卡，未完成订单、待领工具和棋盘尺寸保持稳定；发射器提示同时遵守原有发光节奏与横滑暂停规则。
