@@ -22,7 +22,8 @@ import com.example.cathousemerge.game.BOARD_SIZE
 import com.example.cathousemerge.game.Piece
 import com.example.cathousemerge.game.PieceKind
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -67,6 +68,23 @@ internal class PieceAnimState(
     var syncScaleY by mutableFloatStateOf(initialScaleY)
     var useSyncScaleY by mutableStateOf(initialScaleY != initialScaleX)
     var forceVisible by mutableStateOf(false)
+
+    /** The one running offset/scale/alpha animation for this piece; a newer one replaces it. */
+    var primaryJob: Job? = null
+
+    /** Final resting values, used whenever an in-flight animation is superseded or reset. */
+    suspend fun snapToRest() {
+        offsetX.snapTo(0f)
+        offsetY.snapTo(0f)
+        jelly.x.snapTo(1f)
+        jelly.y.snapTo(1f)
+        alpha.snapTo(1f)
+        neighborOffsetX.snapTo(0f)
+        neighborOffsetY.snapTo(0f)
+        neighborScale.snapTo(1f)
+        shakeX.snapTo(0f)
+        useSyncScaleY = false
+    }
 }
 
 internal data class LandingRecord(
@@ -145,6 +163,9 @@ internal class BoardMotionState {
     private var pendingGeneratorTap: GeneratorTapRecord? = null
     private var pendingLeaveTarget: LeaveTargetRecord? = null
 
+    /** Pieces whose animations must be stopped at their resting values (day change, bulk change, motion off). */
+    private val pendingRest = mutableListOf<PieceAnimState>()
+
     val mergeGhosts = mutableStateListOf<MergeGhost>()
     val leavingPieces = mutableStateListOf<LeavingPiece>()
     val fxGroups = mutableStateListOf<MergeFxGroup>()
@@ -181,6 +202,7 @@ internal class BoardMotionState {
             ps.hasSyncMove = false
             ps.useSyncScaleY = false
             ps.forceVisible = false
+            pendingRest += ps
         }
         mergeGhosts.clear()
         leavingPieces.clear()
@@ -378,19 +400,48 @@ internal class BoardMotionState {
         return events
     }
 
-    suspend fun runDiffEvents(
+    /**
+     * Starts the given piece's animation in the board's long-lived [scope], replacing whatever that
+     * piece was still playing. The superseded animation is snapped to rest first, so a cancelled
+     * flight, pop or merge fade-in can never leave the piece displaced, shrunken or invisible.
+     */
+    private fun launchPrimary(ps: PieceAnimState, scope: CoroutineScope, block: suspend CoroutineScope.() -> Unit) {
+        val previous = ps.primaryJob
+        ps.primaryJob = scope.launch {
+            if (previous != null && previous.isActive) {
+                previous.cancelAndJoin()
+                ps.snapToRest()
+            }
+            block()
+        }
+    }
+
+    /**
+     * Launches the animations for [events] in [scope], which must outlive individual board changes:
+     * a newer board must never cancel the animations of pieces it did not touch.
+     */
+    fun startDiffEvents(
         events: List<BoardDiffEvent>,
         board: List<Piece?>,
         cellPx: Float,
         density: Density,
-    ) = coroutineScope {
-        if (events.isEmpty() || cellPx <= 0f) return@coroutineScope
+        scope: CoroutineScope,
+    ) {
+        if (pendingRest.isNotEmpty()) {
+            val toRest = pendingRest.toList()
+            pendingRest.clear()
+            toRest.forEach { ps ->
+                ps.primaryJob?.cancel()
+                ps.primaryJob = scope.launch { ps.snapToRest() }
+            }
+        }
+        if (events.isEmpty() || cellPx <= 0f) return
         val nudgePx = with(density) { 3.dp.toPx() }
         for (event in events) {
             when (event) {
                 is BoardDiffEvent.Move -> {
                     val ps = stateFor(event.uid)
-                    launch {
+                    launchPrimary(ps, scope) {
                         if (ps.hasSyncMove) {
                             ps.offsetX.snapTo(ps.syncOffsetX)
                             ps.offsetY.snapTo(ps.syncOffsetY)
@@ -404,14 +455,14 @@ internal class BoardMotionState {
 
                 is BoardDiffEvent.Appear -> {
                     val ps = stateFor(event.uid)
-                    launch { ps.jelly.pop(0.6f, 0.6f, Motion.PANEL) }
+                    launchPrimary(ps, scope) { ps.jelly.pop(0.6f, 0.6f, Motion.PANEL) }
                 }
 
                 is BoardDiffEvent.Spawn -> {
                     val ps = stateFor(event.uid)
                     val startOffset = cellCenter(event.generatorCell, cellPx) - cellCenter(event.targetCell, cellPx)
                     val arcHeight = 0.6f * cellPx
-                    launch {
+                    launchPrimary(ps, scope) {
                         val startFrameMs = withFrameMillis { it }
                         while (true) {
                             val elapsed = withFrameMillis { it } - startFrameMs
@@ -433,7 +484,7 @@ internal class BoardMotionState {
 
                 is BoardDiffEvent.Merge -> {
                     val ps = stateFor(event.newUid)
-                    launch {
+                    launchPrimary(ps, scope) {
                         delay(MERGE_DELAY_MS)
                         ps.forceVisible = false
                         ps.alpha.snapTo(1f)
@@ -456,7 +507,7 @@ internal class BoardMotionState {
                             val ns = stateFor(nPiece.uid)
                             val dx = ((nIdx % BOARD_COLS) - mc).toFloat() * nudgePx
                             val dy = ((nIdx / BOARD_COLS) - mr).toFloat() * nudgePx
-                            launch {
+                            scope.launch {
                                 ns.neighborOffsetX.snapTo(dx)
                                 ns.neighborOffsetY.snapTo(dy)
                                 ns.neighborScale.snapTo(0.96f)
@@ -518,7 +569,7 @@ internal class BoardMotionState {
         val ps = stateFor(uid)
         val originCenter = cellCenter(fromCell, cellPx)
         val delta = dropLocalPos - originCenter
-        scope.launch {
+        launchPrimary(ps, scope) {
             ps.offsetX.snapTo(delta.x)
             ps.offsetY.snapTo(delta.y)
             launch { ps.offsetX.animateTo(0f, Motion.settle(Motion.NORMAL)) }
@@ -534,7 +585,7 @@ internal class BoardMotionState {
     ) {
         if (!motionEnabled) return
         val ps = stateFor(uid)
-        scope.launch {
+        launchPrimary(ps, scope) {
             if (isGenerator) ps.jelly.pop(1.08f, 0.88f, Motion.NORMAL)
             else ps.jelly.pop(0.96f, 1.04f, Motion.NORMAL)
         }

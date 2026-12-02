@@ -288,4 +288,85 @@ class JellyMotionTest {
             compose.onAllNodesWithTag("day_transition_stamp", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
         }
     }
+
+    private fun cellBitmap(index: Int): Bitmap {
+        val full = compose.onNodeWithTag("shot").captureToImage().asAndroidBitmap()
+        val shot = compose.onNodeWithTag("shot").fetchSemanticsNode().boundsInRoot
+        val cell = compose.onNodeWithTag("cell_$index").fetchSemanticsNode().boundsInRoot
+        return Bitmap.createBitmap(full, (cell.left - shot.left).toInt(), (cell.top - shot.top).toInt(), cell.width.toInt(), cell.height.toInt())
+    }
+
+    /**
+     * Renders [initial] with motion on, runs [interact] with a manual clock, lets everything settle, then
+     * compares each item cell with a fresh composition of the same final state (which has no animation
+     * history). A later board change must never freeze an earlier piece mid-animation.
+     */
+    private fun assertPiecesSettleAfter(initial: GameState, interact: (GameEngine, () -> GameState) -> Unit) {
+        val content = content()
+        val engine = GameEngine(content)
+        var state by mutableStateOf(initial)
+        var epoch by mutableIntStateOf(0)
+        shot {
+            key(epoch) { BoardScreen(content, state, GameSettings(reducedMotion = false), { state = engine.reduce(state, it).state }, {}, {}) }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        try {
+            interact(engine) { state }
+            compose.mainClock.advanceTimeBy(2_000)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+        val items = state.board.withIndex().filter { it.value?.kind == PieceKind.ITEM }.map { it.index }
+        val animated = items.associateWith { cellBitmap(it) }
+        epoch++
+        compose.waitForIdle()
+        val stuck = items.filter { !animated.getValue(it).sameAs(cellBitmap(it)) }
+        assertTrue("Pieces left mid-animation in cells $stuck (items in $items)", stuck.isEmpty())
+    }
+
+    private fun tapGenerator(cell: Int) {
+        compose.onNodeWithTag("cell_$cell").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    }
+
+    @Test
+    fun rapidGeneratorTapsLandEveryPiece() {
+        val initial = GameState(
+            day = 2, coins = 50, energy = 100, energyAt = now(),
+            board = board(24 to Piece(1, "wood", 1, PieceKind.GENERATOR)),
+            builtDays = setOf(1), tutorialDone = true, nextUid = 2,
+        )
+        assertPiecesSettleAfter(initial) { _, current ->
+            repeat(3) {
+                tapGenerator(24)
+                repeat(4) { compose.mainClock.advanceTimeByFrame() } // ~64ms: the previous piece is mid-flight
+            }
+            assertEquals(3, current().board.count { it?.kind == PieceKind.ITEM })
+        }
+    }
+
+    @Test
+    fun generatorTapRightAfterMergeKeepsMergedPieceVisible() {
+        val initial = GameState(
+            day = 2, coins = 50, energy = 100, energyAt = now(),
+            board = board(
+                0 to Piece(1, "wood", 1, PieceKind.ITEM),
+                1 to Piece(2, "wood", 1, PieceKind.ITEM),
+                24 to Piece(3, "wood", 1, PieceKind.GENERATOR),
+            ),
+            builtDays = setOf(1), tutorialDone = true, nextUid = 4,
+        )
+        assertPiecesSettleAfter(initial) { _, current ->
+            val start = compose.onNodeWithTag("cell_0").fetchSemanticsNode().boundsInRoot.center
+            val end = compose.onNodeWithTag("cell_1").fetchSemanticsNode().boundsInRoot.center
+            val origin = compose.onNodeWithTag("board").fetchSemanticsNode().boundsInRoot.topLeft
+            compose.onNodeWithTag("board").performTouchInput { swipe(start - origin, end - origin, durationMillis = 120) }
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(2, current().board[1]?.level)
+            // Within the 90ms before the merged piece fades in, the next board change arrives.
+            tapGenerator(24)
+            compose.mainClock.advanceTimeByFrame()
+        }
+    }
 }

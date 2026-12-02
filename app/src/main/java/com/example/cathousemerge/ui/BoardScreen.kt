@@ -743,7 +743,7 @@ private fun MergeBoard(
             motion.syncBoard(board, day, cellPx, warehouseDrift, coinsDrift, motionEnabled)
         }
         LaunchedEffect(board, day, cellPx, motionEnabled) {
-            motion.runDiffEvents(diffEvents, board, cellPx, density)
+            motion.startDiffEvents(diffEvents, board, cellPx, density, scope)
         }
 
         val hasActiveFx = motion.fxGroups.isNotEmpty() || motion.mergeGhosts.isNotEmpty() || motion.leavingPieces.isNotEmpty()
