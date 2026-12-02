@@ -32,6 +32,8 @@ import com.example.cathousemerge.game.*
 
 @Composable
 internal fun BuildScreen(content: GameContent, state: GameState, settings: GameSettings, onAction: (GameAction) -> Unit, onNavigate: (String) -> Unit) {
+    ProvideMotion(settings) {
+    val motionEnabled = LocalMotionEnabled.current
     val today = content.day(state.day)
     val done = state.day in state.builtDays
     // Steps read in build order: finished (green tick), today (highlighted card), future (grey circle).
@@ -64,7 +66,7 @@ internal fun BuildScreen(content: GameContent, state: GameState, settings: GameS
             }
             GamePanel(Modifier.fillMaxWidth().weight(1f).testTag("repair_scene"), radius = 20.dp) {
                 // Only the whole-room completion swaps art; individual steps keep the before scene.
-                Crossfade(showAfter, Modifier.fillMaxSize(), animationSpec = tween(if (settings.reducedMotion) 0 else 600), label = "repairScene") { after ->
+                Crossfade(showAfter, Modifier.fillMaxSize(), animationSpec = tween(if (!motionEnabled) 0 else 600), label = "repairScene") { after ->
                     SceneImage("rooms/room_${today.room}_${if (after) "after" else "before"}.webp", "${roomName(today.room)}修缮${if (after) "后" else "前"}",
                         Modifier.fillMaxSize().testTag(if (after) "repair_scene_after" else "repair_scene_before"), alignment = Alignment.TopCenter)
                 }
@@ -123,5 +125,6 @@ internal fun BuildScreen(content: GameContent, state: GameState, settings: GameS
                 }
             }
         }
+    }
     }
 }

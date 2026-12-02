@@ -43,6 +43,7 @@ internal val Clay = Color(0xFFE2703A)
 internal val Leaf = Color(0xFF345221)
 internal val Line = Color(0xFFDCC39C)
 internal val ErrorInk = Color(0xFFAD463C)
+internal val Amber = Color(0xFFB45309)
 internal val BodyFont = FontFamily(Font(R.font.noto_sans_sc))
 internal val TitleFont = BodyFont
 
@@ -68,7 +69,10 @@ internal fun CatTheme(content: @Composable () -> Unit) {
             labelMedium = androidx.compose.ui.text.TextStyle(fontFamily = BodyFont, fontSize = 12.sp, fontWeight = FontWeight.Medium),
         ),
         shapes = Shapes(medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(24.dp)),
-        content = { CompositionLocalProvider(LocalContentColor provides Ink) { content() } },
+        content = {
+            val motionEnabled = LocalMotionEnabled.current && rememberSystemMotionEnabled()
+            CompositionLocalProvider(LocalContentColor provides Ink, LocalMotionEnabled provides motionEnabled) { content() }
+        },
     )
 }
 

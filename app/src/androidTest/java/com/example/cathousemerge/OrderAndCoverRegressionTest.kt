@@ -148,24 +148,40 @@ class OrderAndCoverRegressionTest {
         board[8] = Piece(2, "wood", 1, PieceKind.GENERATOR)
         var state by mutableStateOf(GameState(board = board, energyAt = System.currentTimeMillis(), nextUid = 3, tutorialDone = true))
         compose.setContent { CatTheme { BoardScreen(content, state, GameSettings(), { state = engine.reduce(state, it).state }, {}, {}) } }
-        compose.waitUntil(6_000) { compose.onAllNodesWithTag("generator_energy_badge", true).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("orders").performTouchInput {
-            down(center)
-            moveTo(center - Offset(80f, 0f))
+        fun waitForBadge(timeoutMs: Long) {
+            compose.mainClock.autoAdvance = false
+            val deadline = android.os.SystemClock.uptimeMillis() + timeoutMs
+            while (android.os.SystemClock.uptimeMillis() < deadline) {
+                compose.mainClock.advanceTimeByFrame()
+                if (compose.onAllNodesWithTag("generator_energy_badge", true).fetchSemanticsNodes().isNotEmpty()) return
+                Thread.sleep(50)
+            }
+            fail("generator_energy_badge did not appear within ${timeoutMs}ms")
         }
-        compose.onAllNodesWithTag("generator_energy_badge", true).assertCountEquals(0)
-        val duringTouch = compose.onNodeWithTag("board").captureToImage().asAndroidBitmap()
-        Thread.sleep(3_400)
-        compose.onAllNodesWithTag("generator_energy_badge", true).assertCountEquals(0)
-        val afterIdleThreshold = compose.onNodeWithTag("board").captureToImage().asAndroidBitmap()
-        assertTrue("The board must not flash or pulse while an order gesture is held", duringTouch.sameAs(afterIdleThreshold))
-        duringTouch.recycle()
-        afterIdleThreshold.recycle()
-        capture("board", "board-paused-during-order-drag")
-        compose.onNodeWithTag("orders").performTouchInput { up() }
-        compose.waitForIdle()
-        compose.runOnIdle { assertEquals(board, state.board); assertEquals(MAX_ENERGY, state.energy) }
-        compose.waitUntil(7_000) { compose.onAllNodesWithTag("generator_energy_badge", true).fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodesWithTag("generator_energy_badge", true).assertCountEquals(1)
+        try {
+            waitForBadge(10_000)
+            compose.onNodeWithTag("orders").performTouchInput {
+                down(center)
+                moveTo(center - Offset(80f, 0f))
+            }
+            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.autoAdvance = true
+            compose.onAllNodesWithTag("generator_energy_badge", true).assertCountEquals(0)
+            val duringTouch = compose.onNodeWithTag("board").captureToImage().asAndroidBitmap()
+            Thread.sleep(3_400)
+            compose.onAllNodesWithTag("generator_energy_badge", true).assertCountEquals(0)
+            val afterIdleThreshold = compose.onNodeWithTag("board").captureToImage().asAndroidBitmap()
+            assertTrue("The board must not flash or pulse while an order gesture is held", duringTouch.sameAs(afterIdleThreshold))
+            duringTouch.recycle()
+            afterIdleThreshold.recycle()
+            capture("board", "board-paused-during-order-drag")
+            compose.onNodeWithTag("orders").performTouchInput { up() }
+            compose.waitForIdle()
+            compose.runOnIdle { assertEquals(board, state.board); assertEquals(MAX_ENERGY, state.energy) }
+            waitForBadge(10_000)
+            compose.onAllNodesWithTag("generator_energy_badge", true).assertCountEquals(1)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 }
