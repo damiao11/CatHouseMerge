@@ -1,8 +1,8 @@
 # 06 · UI-UX 设计规范
 
-> 文档 v0.3 · 2026-11-17 · 对应应用 0.3.1 / 4（待验收、未发布）。
+> 文档 v0.3 · 2026-11-17 · 对应应用 0.3.2 / 5（待验收、未发布）。
 > 当前方案以 [DESIGN.md](../DESIGN.md)、UI-v1 与原生 Compose 为依据；旧木质视觉被替代，历史验证记录不覆盖。
-> 本章保留其他页面的设计目标，但线框、粒子、逐字对话、独立 BGM/SFX 等描述并非全部已实现。原UI-v1实现见 [2026-11-17记录](design/implementation-2026-11-17.md)；最新0.3.1实测和截图见 [验证索引](iterations/v0.3.1-ui-feedback-20261126-verification.json)。
+> 本章保留其他页面的设计目标，但线框、粒子、逐字对话、独立 BGM/SFX 等描述并非全部已实现。原UI-v1实现见 [2026-11-17记录](design/implementation-2026-11-17.md)；0.3.1历史实测和截图见 [旧版索引](iterations/v0.3.1-ui-feedback-20261126-verification.json)，0.3.2本轮构建验证见 [新版索引](iterations/v0.3.2-20261202-verification.json)。
 
 ## 6.1 三个关键词
 

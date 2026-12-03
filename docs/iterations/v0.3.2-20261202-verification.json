@@ -1,0 +1,77 @@
+{
+  "version": "0.3.2",
+  "versionCode": 5,
+  "iterationDate": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "branch": "main",
+  "status": "verified-debug-build-not-a-release",
+  "source": {
+    "baseCommit": "58d0d7cdd90465e8a50f7b2134950a065462c375",
+    "baseDescription": "UI/flow fixes and jelly motion merged by PR #4 and #5",
+    "buildInputChanges": {
+      "app/build.gradle.kts": {
+        "versionName": "0.3.2",
+        "versionCode": 5,
+        "sha256": "4caa2bfef8d1a3dab4d0354589e258401e7a59e0ddf0e6624010e00d27037f57"
+      }
+    },
+    "note": "本次相对功能基线仅修改应用版本配置，其余变更为文档与验证索引；源码提交可由本索引所在Git提交追溯。"
+  },
+  "verification": {
+    "commands": [
+      ":core:test --rerun-tasks --offline",
+      ":app:assembleDebug :app:lintDebug --offline"
+    ],
+    "coreTests": {
+      "tests": 55,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "forcedRerun": true
+    },
+    "build": "passed",
+    "lint": {
+      "errors": 0,
+      "warnings": 11,
+      "warningIds": {
+        "DataExtractionRules": 1,
+        "DiscouragedApi": 1,
+        "GradleDependency": 3,
+        "LockedOrientationActivity": 1,
+        "ObsoleteSdkInt": 1,
+        "OldTargetApi": 1,
+        "UnusedResources": 3
+      }
+    },
+    "apkVersionVerified": {
+      "versionName": "0.3.2",
+      "versionCode": 5,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "method": "aapt dump badging"
+    },
+    "signatureVerified": true,
+    "signatureMethod": "apksigner verify --verbose",
+    "deviceTestsExecuted": false,
+    "deviceTestingNote": "本轮未运行模拟器或真机测试；旧版设备结果与截图不改写为0.3.2验证。"
+  },
+  "apk": {
+    "path": "app/build/outputs/apk/debug/app-debug.apk",
+    "localArchivePath": "artifacts/versions/v0.3.2-20261202/CatHouseMerge-v0.3.2-debug.apk",
+    "sizeBytes": 38479670,
+    "sha256": "e3205962766be24c747859567cf73bfb4513af842bdc6491b5c49ad29a12371b"
+  },
+  "localReports": {
+    "core": "core/build/test-results/test/",
+    "lint": "app/build/reports/lint-results-debug.xml"
+  },
+  "localJvmConfigSha256": "6c13aa5ba36690ccfbbb25a8807d01d98c15833e446d7ae82ddc726472cb8ef7",
+  "publicationScope": {
+    "authorizedTarget": "origin/main",
+    "forcePush": false,
+    "gitTagCreated": false,
+    "githubReleaseCreated": false,
+    "apkCommitted": false
+  },
+  "previousBuild": "artifacts/versions/v0.3.1-58d0d7c-20261202/CatHouseMerge-v0.3.1-debug.apk"
+}
