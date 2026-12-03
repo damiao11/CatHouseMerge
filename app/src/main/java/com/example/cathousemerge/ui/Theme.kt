@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -77,9 +78,9 @@ internal fun CatTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun GameImage(asset: String, description: String?, modifier: Modifier = Modifier) {
+internal fun GameImage(asset: String, description: String?, modifier: Modifier = Modifier, colorFilter: ColorFilter? = null) {
     val id = DrawableAssets[asset]
-    if (id != null) Image(painterResource(id), description, modifier, contentScale = ContentScale.Fit)
+    if (id != null) Image(painterResource(id), description, modifier, contentScale = ContentScale.Fit, colorFilter = colorFilter)
     else Icon(Icons.Outlined.Pets, description, modifier, tint = DarkWood)
 }
 
@@ -130,8 +131,8 @@ internal fun SceneImage(
 }
 
 @Composable
-internal fun CatAvatar(cat: String, modifier: Modifier = Modifier) {
-    GameImage("cat_$cat", catName(cat), modifier.clip(CircleShape).background(Paper).border(1.dp, Line, CircleShape))
+internal fun CatAvatar(cat: String, modifier: Modifier = Modifier, colorFilter: ColorFilter? = null) {
+    GameImage("cat_$cat", catName(cat), modifier.clip(CircleShape).background(Paper).border(1.dp, Line, CircleShape), colorFilter = colorFilter)
 }
 
 @Composable

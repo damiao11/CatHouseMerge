@@ -73,6 +73,9 @@ fun CatHouseApp(
     onReset: () -> Unit,
     onMessageShown: () -> Unit,
     messageEffect: GameEffect? = null,
+    discovery: String? = null,
+    discoveryId: Long = 0,
+    onDiscoveryShown: () -> Unit = {},
 ) {
     CatTheme {
         ProvideMotion(settings) {
@@ -84,6 +87,8 @@ fun CatHouseApp(
         var choicePending by remember { mutableStateOf(false) }
         var toastVisible by remember { mutableStateOf(false) }
         var toastText by remember { mutableStateOf("") }
+        var discoveryVisible by remember { mutableStateOf(false) }
+        var discoveryItem by remember { mutableStateOf<ItemDef?>(null) }
         var prevDay by remember { mutableIntStateOf(state.day) }
         var stampDay by remember { mutableStateOf<Int?>(null) }
         LaunchedEffect(state.day, started, motionEnabled) {
@@ -99,6 +104,7 @@ fun CatHouseApp(
         }
         val latestOnAction by rememberUpdatedState(onAction)
         val latestMessageShown by rememberUpdatedState(onMessageShown)
+        val latestDiscoveryShown by rememberUpdatedState(onDiscoveryShown)
         // Dialogue and summary paint a dark scrim under the status bar, so their icons must turn white.
         val view = LocalView.current
         val lightStatusBarContent = dialogueId == null && screen != "summary"
@@ -122,6 +128,17 @@ fun CatHouseApp(
                 delay(if (!motionEnabled) 0 else 220)
                 latestMessageShown()
             } else toastVisible = false
+        }
+        LaunchedEffect(discoveryId) {
+            val item = discovery?.let(content.itemById::get)
+            if (item != null) {
+                discoveryItem = item
+                discoveryVisible = true
+                delay(1600L)
+                discoveryVisible = false
+                delay(if (!motionEnabled) 0 else 220)
+                latestDiscoveryShown()
+            } else discoveryVisible = false
         }
         LaunchedEffect(started, screen, state.day, state.delivered, state.builtDays, state.seenDialogue, state.choices) {
             if (!started) { dialogueId = null; choicePending = false; return@LaunchedEffect }
@@ -158,7 +175,7 @@ fun CatHouseApp(
             // the status bar while every ordinary page keeps its own safe-area padding.
             Box(Modifier.fillMaxSize()) {
                 val appDensity = LocalDensity.current
-                val subPages = remember { setOf("build", "warehouse", "almanac", "settings") }
+                val subPages = remember { setOf("build", "warehouse", "almanac", "almanac_rooms", "settings") }
                 AnimatedContent(
                     targetState = screen,
                     modifier = Modifier.fillMaxSize(),
@@ -194,6 +211,7 @@ fun CatHouseApp(
                             "build" -> BuildScreen(content, state, settings, onAction) { screen = it }
                             "warehouse" -> WarehouseScreen(content, state, onAction) { screen = "board" }
                             "almanac" -> AlmanacScreen(content, state) { screen = "board" }
+                            "almanac_rooms" -> AlmanacScreen(content, state, initialTab = "rooms") { screen = if (state.completed) "summary" else "board" }
                             "settings" -> SettingsScreen(settings, onSettings, {
                                 dialogueId = null
                                 started = false
@@ -253,6 +271,27 @@ fun CatHouseApp(
                     GamePanel(Modifier.testTag("game_toast").semantics { liveRegion = LiveRegionMode.Polite }) {
                         Text(toastText, Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), color = Ink,
                             style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+                    }
+                }
+                AnimatedVisibility(
+                    discoveryVisible && dialogueId == null && !choicePending && discoveryItem != null,
+                    // Over the top HUD (day/energy/coins), not the orders or board, so it never hides a piece the player is about to tap.
+                    Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 8.dp, start = 16.dp, end = 16.dp),
+                    enter = if (!motionEnabled) fadeIn(tween(0)) else fadeIn(tween(100)) +
+                        slideInVertically(Motion.settle(Motion.PANEL)) { -with(toastDensity) { 12.dp.roundToPx() } },
+                    exit = fadeOut(tween(if (!motionEnabled) 0 else 220)),
+                ) {
+                    discoveryItem?.let { item ->
+                        GamePanel(Modifier.testTag("discovery_banner").semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                            Row(
+                                Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                GameImage(item.asset, null, Modifier.size(40.dp))
+                                Text("新发现 · ${item.name} ${item.level}级", style = MaterialTheme.typography.titleSmall, color = Ink)
+                            }
+                        }
                     }
                 }
                 stampDay?.let { dayNumber ->

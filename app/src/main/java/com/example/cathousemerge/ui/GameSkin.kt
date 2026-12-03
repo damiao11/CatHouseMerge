@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,6 +38,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -410,4 +415,39 @@ internal fun itemDescription(piece: Piece, content: GameContent): String = when 
     piece.chain == "ceramic" -> "细细打磨，把日常过得精致。"
     piece.chain == "plant" -> "一抹新绿，让窗边有了生机。"
     else -> "旧物里的故事，等你慢慢发现。"
+}
+
+internal fun isMaxLevel(piece: Piece, content: GameContent): Boolean =
+    piece.kind == PieceKind.ITEM && piece.level == content.chainById[piece.chain]?.itemIds?.size
+
+@Composable
+internal fun MaxLevelCrown(modifier: Modifier = Modifier, size: Dp) {
+    Box(
+        modifier.size(size).background(CardPaper, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(size * 0.78f)) {
+            val w = this.size.width
+            val h = this.size.height
+            val crown = Path().apply {
+                moveTo(w * 0.12f, h * 0.72f)
+                lineTo(w * 0.08f, h * 0.28f)
+                lineTo(w * 0.34f, h * 0.50f)
+                lineTo(w * 0.50f, h * 0.16f)
+                lineTo(w * 0.66f, h * 0.50f)
+                lineTo(w * 0.92f, h * 0.28f)
+                lineTo(w * 0.88f, h * 0.72f)
+                close()
+            }
+            drawPath(crown, Wood)
+            drawPath(crown, DarkWood, style = Stroke(1.dp.toPx(), join = StrokeJoin.Round))
+            drawLine(
+                color = DarkWood,
+                start = Offset(w * 0.12f, h * 0.86f),
+                end = Offset(w * 0.88f, h * 0.86f),
+                strokeWidth = 1.2.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+        }
+    }
 }

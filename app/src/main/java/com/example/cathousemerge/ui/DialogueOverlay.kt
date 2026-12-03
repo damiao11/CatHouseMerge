@@ -65,7 +65,7 @@ internal fun DialogueOverlay(
                     while (remaining.isNotEmpty()) {
                         val layout = measurer.measure(remaining, textStyle, maxLines = 3, constraints = Constraints(maxWidth = bodyWidthPx))
                         val end = if (layout.hasVisualOverflow) layout.getLineEnd(layout.lineCount - 1).coerceAtLeast(1) else remaining.length
-                        add(DialogueLine(source.who, remaining.take(end)))
+                        add(DialogueLine(source.who, remaining.take(end), source.mood))
                         remaining = remaining.drop(end)
                     }
                 }
@@ -192,13 +192,14 @@ internal fun DialogueOverlay(
                         }
                     }
                     Crossfade(
-                        targetState = line.who,
+                        targetState = line.who to line.mood,
                         animationSpec = if (motionEnabled) Motion.glide(Motion.NORMAL) else tween(0),
                         label = "dialogueSpeakerAvatar",
-                    ) { who ->
+                    ) { (who, mood) ->
                         if (who != "narrator" && who != "player") {
+                            val asset = if (mood != null) "cat_${who}_$mood" else "cat_$who"
                             GameImage(
-                                "cat_$who",
+                                asset,
                                 catName(who),
                                 Modifier
                                     .offset(x = 8.dp)

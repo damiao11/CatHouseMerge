@@ -58,7 +58,7 @@ data class DayDef(
 )
 
 @Serializable
-data class DialogueLine(val who: String, val text: String)
+data class DialogueLine(val who: String, val text: String, val mood: String? = null)
 
 @Serializable
 data class DialogueScene(val day: Int, val kind: String, val lines: List<DialogueLine>)
@@ -129,6 +129,7 @@ data class GameState(
     val completed: Boolean = false,
     val tutorialDone: Boolean = false,
     val choices: Map<Int, String> = emptyMap(),
+    val discovered: Set<String> = emptySet(),
 )
 
 @Serializable
@@ -151,6 +152,7 @@ sealed interface GameAction {
     data object Build : GameAction
     data object NextDay : GameAction
     data class Sell(val index: Int) : GameAction
+    data class UndoSell(val index: Int, val chain: String, val level: Int, val price: Int) : GameAction
     data object ExpandWarehouse : GameAction
     data class BuyGenerator(val chain: String) : GameAction
     data class SeenDialogue(val sceneId: String) : GameAction
@@ -168,4 +170,5 @@ data class GameResult(
     val state: GameState,
     val message: String? = null,
     val effect: GameEffect? = null,
+    val discovered: String? = null,
 )

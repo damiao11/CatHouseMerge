@@ -16,11 +16,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,7 +37,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
@@ -64,6 +68,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
 import com.example.cathousemerge.R
 import com.example.cathousemerge.audio.LocalGameAudio
 import com.example.cathousemerge.game.*
@@ -75,6 +80,8 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+internal val LocalHintClockMs = staticCompositionLocalOf<() -> Long> { { SystemClock.uptimeMillis() } }
 
 @Composable
 internal fun BoardScreen(
@@ -100,7 +107,8 @@ internal fun BoardScreen(
     var nextCoinId by remember { mutableLongStateOf(1L) }
     val density = LocalDensity.current
     val demands = remember(state.board, state.delivered, state.day, content) { engine.itemDemandFeedback(state) }
-    var lastInteractionAt by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
+    val hintClockMs = LocalHintClockMs.current
+    var lastInteractionAt by remember { mutableLongStateOf(hintClockMs()) }
     var generatorTaps by remember { mutableStateOf(emptyMap<Long, Long>()) }
     var touching by remember { mutableStateOf(false) }
     val activeOrders = remember(content, state.day, state.delivered) {
@@ -111,11 +119,18 @@ internal fun BoardScreen(
     val ordersScroll = key(ordersCollapsed) { rememberLazyListState() }
     val hintsPaused = touching || ordersScroll.isScrollInProgress
     LaunchedEffect(ordersScroll.isScrollInProgress) {
-        lastInteractionAt = SystemClock.uptimeMillis()
+        lastInteractionAt = hintClockMs()
     }
     var showInfo by remember { mutableStateOf(false) }
     var newToolRect by remember { mutableStateOf(Rect.Zero) }
     var sellConfirm by remember(state.day) { mutableStateOf(false) }
+    var sellUndo by remember(state.day) { mutableStateOf<SellUndoRecord?>(null) }
+    LaunchedEffect(sellUndo) {
+        if (sellUndo != null) {
+            delay(4000L)
+            sellUndo = null
+        }
+    }
     LaunchedEffect(state.board, state.tutorialDone) {
         if (!state.tutorialDone && state.board.any { it?.kind == PieceKind.ITEM && it.level > 1 }) onAction(GameAction.TutorialComplete)
     }
@@ -145,13 +160,13 @@ internal fun BoardScreen(
                         val pressed = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
                         if (touching != pressed) {
                             touching = pressed
-                            lastInteractionAt = SystemClock.uptimeMillis()
+                            lastInteractionAt = hintClockMs()
                         }
                     }
                 }
             } finally {
                 touching = false
-                lastInteractionAt = SystemClock.uptimeMillis()
+                lastInteractionAt = hintClockMs()
             }
         }) {
         GameBackground(Modifier.matchParentSize())
@@ -173,7 +188,7 @@ internal fun BoardScreen(
                 }
                 BoardEnergy(state.energy, state.energyAt, Modifier.weight(1.15f))
                 BoardCoins(state.coins, coinsJelly, Modifier.weight(1f).onGloballyPositioned { coinsRect = it.boundsInRoot() })
-                GameSquareButton(Icons.Outlined.Pets, "猫图鉴", Modifier.width(40.dp).fillMaxHeight().testTag("almanac_open")) { onNavigate("almanac") }
+                GameSquareButton(Icons.Outlined.Pets, "图鉴", Modifier.width(40.dp).fillMaxHeight().testTag("almanac_open")) { onNavigate("almanac") }
                 GameSquareButton(Icons.Outlined.Settings, "设置", Modifier.width(40.dp).fillMaxHeight().testTag("settings_open")) { onNavigate("settings") }
             }
             // These slots stay fixed when a selection, reward, or end-of-day action appears.
@@ -282,14 +297,16 @@ internal fun BoardScreen(
                 onHoverWarehouse = { hoveringWarehouse = it },
                 onBounds = { boardRect = it },
                 onAccessibleStore = { index ->
+                    sellUndo = null
                     state.board.getOrNull(index)?.let { if (state.day >= 4 && state.warehouse.size < state.warehouseCapacity) boardMotion.recordLeaveTarget(it.uid, toCoins = false) }
                     onAction(GameAction.Store(index))
                     if (state.day >= 4 && state.warehouse.size < state.warehouseCapacity) selected = null
                 },
                 onDragPreview = { dragPreview.value = it },
                 onTap = { index ->
+                    sellUndo = null
                     selected = if (selected == index && state.board[index]?.kind == PieceKind.ITEM) null else index
-                    lastInteractionAt = SystemClock.uptimeMillis()
+                    lastInteractionAt = hintClockMs()
                     val tapped = state.board[index]
                     if (tapped?.kind == PieceKind.GENERATOR) {
                         boardMotion.recordGeneratorTap(index, tapped.uid)
@@ -305,6 +322,7 @@ internal fun BoardScreen(
                     }
                 },
                 onDrop = { from, to, rootPosition ->
+                    sellUndo = null
                     hoveringWarehouse = false
                     val inWarehouse = warehouseRect.contains(rootPosition) ||
                         (to == null && expandedWarehouseRect.contains(rootPosition))
@@ -343,18 +361,90 @@ internal fun BoardScreen(
                     val sellVisible = state.day >= 2 && piece?.kind == PieceKind.ITEM
                     val infoTitleWidth = (maxWidth - if (sellVisible) 54.dp else 0.dp).coerceAtLeast(0.dp)
                     GamePanel(Modifier.fillMaxSize().testTag("item_info")) {
-                        if (piece != null) Text(itemDescription(piece, content), Modifier.fillMaxSize().padding(start = 9.dp, end = if (sellVisible) 55.dp else 9.dp, top = 33.dp, bottom = 7.dp),
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 20.sp), color = Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (piece != null) {
+                            BoxWithConstraints(
+                                Modifier.fillMaxSize().padding(start = 9.dp, end = if (sellVisible) 55.dp else 9.dp, top = 29.dp, bottom = 5.dp),
+                            ) {
+                                val lineHeightSp = 15.sp
+                                val showDesc = maxHeight >= (38.dp * (fontScale * 0.85f).coerceAtLeast(1f))
+                                Column(
+                                    Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                                ) {
+                                    if (showDesc) {
+                                        Text(
+                                            // Line 2 already says "点击产出材料" for generators; keep line 1 from repeating it.
+                                            if (piece.kind == PieceKind.GENERATOR) "拖动可调整位置。" else itemDescription(piece, content),
+                                            fontSize = 11.sp,
+                                            lineHeight = lineHeightSp,
+                                            color = Muted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Row(
+                                        Modifier.testTag("item_next_level").semantics(mergeDescendants = true) {},
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        if (piece.kind == PieceKind.ITEM) {
+                                            val nextItem = content.itemById["${piece.chain}_${piece.level + 1}"]
+                                            if (nextItem != null) {
+                                                Text("两个合成 →", fontSize = 12.sp, lineHeight = lineHeightSp, color = Ink, fontWeight = FontWeight.Medium, maxLines = 1)
+                                                GameImage(nextItem.asset, null, Modifier.size(20.dp))
+                                                Text("${nextItem.name} ${nextItem.level}级", fontSize = 12.sp, lineHeight = lineHeightSp, color = Ink, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            } else {
+                                                MaxLevelCrown(size = 14.dp)
+                                                Text("已是最高级，无法再合成", fontSize = 12.sp, lineHeight = lineHeightSp, color = Ink, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        } else {
+                                            val genText = if (state.day >= 4) "点击产出材料 · 两个同级可升级" else "点击产出材料"
+                                            Text(genText, fontSize = 12.sp, lineHeight = lineHeightSp, color = Ink, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (sellUndo != null) {
+                            val undo = sellUndo!!
+                            Row(
+                                Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    "已卖出 ${undo.name} ${undo.level}级",
+                                    Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                GameSecondaryButton(
+                                    "撤销",
+                                    {
+                                        onAction(GameAction.UndoSell(undo.index, undo.chain, undo.level, undo.price))
+                                        sellUndo = null
+                                    },
+                                    Modifier.testTag("sell_undo"),
+                                )
+                            }
+                        }
                     }
                     if (piece != null) {
                         val headingText = "${pieceName(piece, content)} ${piece.level}级"
                         val headingEm = headingText.fold(0f) { sum, ch -> sum + when { ch.isWhitespace() -> .35f; ch.code < 128 -> .62f; else -> 1f } }
                         val headingSize = minOf(13f, (infoTitleWidth.value - 38f) / (headingEm * fontScale)).coerceAtLeast(9f)
-                        Row(Modifier.align(Alignment.TopStart).widthIn(max = infoTitleWidth).testTag("item_info_heading")
-                            .background(DarkWood, RoundedCornerShape(topStart = 12.dp, bottomEnd = 8.dp)).padding(start = 2.dp, top = 2.dp, end = 2.dp, bottom = 3.dp)
-                            .background(Wood, RoundedCornerShape(topStart = 10.dp, bottomEnd = 6.dp)).padding(start = 6.dp, end = 3.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(headingText, Modifier.weight(1f, fill = false), fontSize = headingSize.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Icon(Icons.Outlined.Info, "物品说明", Modifier.padding(start = 3.dp).size(20.dp).background(Color(0xFF66BADD), RoundedCornerShape(4.dp)).clickable { showInfo = true }, tint = CardPaper)
+                        Box(
+                            Modifier.align(Alignment.TopStart).widthIn(min = 48.dp, max = infoTitleWidth).heightIn(min = 48.dp)
+                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { showInfo = true },
+                            contentAlignment = Alignment.TopStart,
+                        ) {
+                            Row(Modifier.testTag("item_info_heading")
+                                .background(DarkWood, RoundedCornerShape(topStart = 12.dp, bottomEnd = 8.dp)).padding(start = 2.dp, top = 2.dp, end = 2.dp, bottom = 3.dp)
+                                .background(Wood, RoundedCornerShape(topStart = 10.dp, bottomEnd = 6.dp)).padding(start = 6.dp, end = 3.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(headingText, Modifier.weight(1f, fill = false), fontSize = headingSize.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Icon(Icons.Outlined.Info, "物品说明", Modifier.padding(start = 3.dp).size(20.dp).background(DarkWood, RoundedCornerShape(4.dp)), tint = CardPaper)
+                            }
                         }
                         if (sellVisible) {
                             val price = (content.itemById[piece.itemId]?.value?.div(2) ?: 1).coerceAtLeast(1)
@@ -366,7 +456,10 @@ internal fun BoardScreen(
                                     if (piece.itemId in demands) sellConfirm = true
                                     else {
                                         boardMotion.recordLeaveTarget(piece.uid, toCoins = true)
-                                        selected?.let { onAction(GameAction.Sell(it)) }
+                                        selected?.let { idx ->
+                                            sellUndo = SellUndoRecord(idx, piece.chain, piece.level, price, pieceName(piece, content))
+                                            onAction(GameAction.Sell(idx))
+                                        }
                                         selected = null
                                     }
                                 }, contentAlignment = Alignment.Center) {
@@ -436,7 +529,11 @@ internal fun BoardScreen(
                 val price = activeSellPiece?.let { (content.itemById[it.itemId]?.value?.div(2) ?: 1).coerceAtLeast(1) } ?: 1
                 GamePrimaryButton("卖出 · ${price}金币", {
                     activeSellPiece?.let { boardMotion.recordLeaveTarget(it.uid, toCoins = true) }
-                    selected?.let { onAction(GameAction.Sell(it)) }
+                    val idx = selected
+                    if (idx != null && activeSellPiece != null) {
+                        sellUndo = SellUndoRecord(idx, activeSellPiece.chain, activeSellPiece.level, price, pieceName(activeSellPiece, content))
+                        onAction(GameAction.Sell(idx))
+                    }
                     selected = null
                     sellConfirm = false
                 }, Modifier.fillMaxWidth().testTag("confirm_sell"))
@@ -452,6 +549,40 @@ internal fun BoardScreen(
             title = activeInfoPiece?.let { "${pieceName(it, content)} ${it.level}级" }.orEmpty(),
             content = {
                 activeInfoPiece?.let { p ->
+                    if (p.kind == PieceKind.ITEM) {
+                        val chainItems = content.chainById[p.chain]?.itemIds?.mapNotNull { content.itemById[it] }.orEmpty()
+                        if (chainItems.isNotEmpty()) {
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("info_chain_row"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                chainItems.forEachIndexed { idx, item ->
+                                    if (idx > 0) {
+                                        Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(12.dp), tint = Muted)
+                                    }
+                                    val isCurrent = item.level == p.level
+                                    val isDiscovered = item.id in state.discovered
+                                    Box(
+                                        Modifier.size(36.dp)
+                                            .then(if (isCurrent) Modifier.border(2.dp, SelectionYellow, RoundedCornerShape(8.dp)) else Modifier)
+                                            .padding(2.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        GameImage(
+                                            item.asset,
+                                            null,
+                                            Modifier.size(32.dp),
+                                            colorFilter = if (isDiscovered) null else ColorFilter.tint(Ink.copy(alpha = 0.35f), BlendMode.SrcIn),
+                                        )
+                                        if (idx == chainItems.lastIndex) {
+                                            MaxLevelCrown(Modifier.align(Alignment.BottomEnd), 12.dp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Text(itemDescription(p, content), style = MaterialTheme.typography.bodyMedium, color = Ink)
                     Text("同种同级物品可合成。仓库开放后，将物品拖到右下角仓库入口存放；订单只认棋盘上的物品。",
                         style = MaterialTheme.typography.bodySmall, color = Muted)
@@ -559,7 +690,26 @@ private fun BoardEnergy(energy: Int, energyAt: Long, modifier: Modifier) {
                 color = Leaf,
             )
         }
-        DropdownMenu(expanded, { expanded = false }) { Text("体力 $energy / $MAX_ENERGY", Modifier.padding(16.dp)); Text("每2分钟恢复1点", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall) }
+        if (expanded) {
+            Popup(alignment = Alignment.TopStart, onDismissRequest = { expanded = false }) {
+                GamePanel(Modifier.padding(top = 48.dp).widthIn(min = 164.dp).testTag("energy_popover").semantics(mergeDescendants = true) {}) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("体力 $energy / $MAX_ENERGY", style = MaterialTheme.typography.titleSmall, color = Ink)
+                        if (energy >= MAX_ENERGY) {
+                            Text("已回满", style = MaterialTheme.typography.bodySmall, color = Leaf)
+                        } else {
+                            Text("下一点 %02d:%02d".format(countdown / 60, countdown % 60), style = MaterialTheme.typography.bodySmall, color = Muted)
+                            val totalSeconds = (MAX_ENERGY - energy - 1) * (ENERGY_INTERVAL_MS / 1000).toInt() + countdown
+                            val totalMinutes = (totalSeconds + 59) / 60
+                            val hours = totalMinutes / 60
+                            val minutes = totalMinutes % 60
+                            val fullText = if (hours > 0) "约 $hours 小时 $minutes 分回满" else "约 $minutes 分回满"
+                            Text(fullText, style = MaterialTheme.typography.bodySmall, color = Muted)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -705,15 +855,50 @@ private fun MergeBoard(
         }
     }
 
+    val hintClockMs = LocalHintClockMs.current
+    val demandedItemIds = remember(demands) { demands.filterValues { !it.satisfied }.keys }
     // Read in the draw phase below, so the frame-clock glow cadence never recomposes the board.
-    val hintState = produceState<GeneratorHint?>(null, board, mainChain, energy, hintsPaused, reducedMotion) {
-        if (board.none { it?.kind == PieceKind.GENERATOR }) { value = null; return@produceState }
+    val hintState = produceState<BoardHint?>(null, board, demandedItemIds, mainChain, energy, hintsPaused, reducedMotion, content) {
+        val mergePair = MergeHints.find(content, board, demandedItemIds, mainChain)
+        val hasGenerator = board.any { it?.kind == PieceKind.GENERATOR }
+        if (mergePair == null && !hasGenerator) { value = null; return@produceState }
         while (true) {
-            val time = SystemClock.uptimeMillis()
-            val next = GeneratorHints.at(board, mainChain, energy, time, latestInteractionAt, latestGeneratorTaps, reducedMotion, hintsPaused)
+            val time = hintClockMs()
+            val next: BoardHint? = if (hintsPaused) {
+                null
+            } else if (mergePair != null) {
+                val idle = (time - latestInteractionAt).coerceAtLeast(0)
+                if (idle < GeneratorHints.IDLE_MS) {
+                    BoardHint.MergePair(mergePair, active = false, alpha = 0f, cycleIndex = -1L)
+                } else if (reducedMotion) {
+                    BoardHint.MergePair(mergePair, active = true, alpha = 1f, cycleIndex = 0L)
+                } else {
+                    val sinceIdle = idle - GeneratorHints.IDLE_MS
+                    val cycleIndex = sinceIdle / GeneratorHints.CYCLE_MS
+                    val cycle = sinceIdle % GeneratorHints.CYCLE_MS
+                    if (cycle < GeneratorHints.ACTIVE_MS) {
+                        val alpha = when {
+                            cycle < GeneratorHints.FADE_MS -> (0.5 * (1.0 - cos(PI * cycle / GeneratorHints.FADE_MS))).toFloat()
+                            cycle > GeneratorHints.ACTIVE_MS - GeneratorHints.FADE_MS ->
+                                (0.5 * (1.0 + cos(PI * (cycle - (GeneratorHints.ACTIVE_MS - GeneratorHints.FADE_MS)) / GeneratorHints.FADE_MS))).toFloat()
+                            else -> 1f
+                        }
+                        BoardHint.MergePair(mergePair, active = true, alpha = alpha, cycleIndex = cycleIndex)
+                    } else {
+                        BoardHint.MergePair(mergePair, active = false, alpha = 0f, cycleIndex = cycleIndex)
+                    }
+                }
+            } else {
+                GeneratorHints.at(board, mainChain, energy, time, latestInteractionAt, latestGeneratorTaps, reducedMotion, hintsPaused)
+                    ?.let { BoardHint.Generator(it) }
+            }
             value = next
-            val animating = next != null && !reducedMotion && next.phase != GeneratorHintPhase.NO_ENERGY &&
-                (next.phase == GeneratorHintPhase.BADGE || next.scale != 1f)
+            val animating = !reducedMotion && when (next) {
+                is BoardHint.Generator -> next.hint.phase != GeneratorHintPhase.NO_ENERGY &&
+                    (next.hint.phase == GeneratorHintPhase.BADGE || next.hint.scale != 1f)
+                is BoardHint.MergePair -> next.active
+                null -> false
+            }
             if (animating) {
                 withFrameMillis { }
             } else {
@@ -722,7 +907,16 @@ private fun MergeBoard(
         }
     }
     // Cells observe only the hint identity and phase; the per-frame scale/alpha are read while drawing.
-    val hintKey by remember(hintState, hintsPaused) { derivedStateOf { hintState.value?.takeIf { !hintsPaused }?.let { it.uid to it.phase } } }
+    val genHintKey by remember(hintState, hintsPaused) {
+        derivedStateOf {
+            (hintState.value as? BoardHint.Generator)?.takeIf { !hintsPaused }?.hint?.let { it.uid to it.phase }
+        }
+    }
+    val mergeHintKey by remember(hintState, hintsPaused) {
+        derivedStateOf {
+            (hintState.value as? BoardHint.MergePair)?.takeIf { !hintsPaused && it.active }?.let { it.pair to it.cycleIndex }
+        }
+    }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val rim = 10.dp
         val cell = minOf(56.dp, (maxWidth - rim * 2) / BOARD_COLS, (maxHeight - rim * 2) / BOARD_ROWS).coerceAtLeast(1.dp)
@@ -807,7 +1001,7 @@ private fun MergeBoard(
                                         val overWh = latestWarehouseRect.width > 0f &&
                                             (latestWarehouseRect.contains(rootPos) || (toCell == null && latestExpandedWarehouseRect.contains(rootPos)))
                                         latestHoverWarehouse(overWh)
-                                        currentBoard.getOrNull(from)?.let { currentPreview(DragPreview(it, rootPos, cell, vx)) }
+                                        currentBoard.getOrNull(from)?.let { currentPreview(DragPreview(it, rootPos, cell, vx, isMaxLevel(it, content))) }
                                     }
                                     if (!change.pressed) {
                                         motion.pressedCell = null
@@ -872,6 +1066,7 @@ private fun MergeBoard(
                         else -> BoardCell
                     }
 
+                    val isMergeHintCell = mergeHintKey?.let { (pair, _) -> index == pair.first || index == pair.second } == true
                     Box(
                         Modifier.offset(x = cell * (index % BOARD_COLS), y = cell * (index / BOARD_COLS)).size(cell).padding(1.dp)
                             .clip(RoundedCornerShape(10.dp)).background(bgColor)
@@ -879,15 +1074,28 @@ private fun MergeBoard(
                             .testTag("cell_$index")
                             .semantics {
                                 contentDescription = piece?.let { "${pieceName(it, content)} ${it.level}级 第${index + 1}格" } ?: "空格 ${index + 1}"
-                                stateDescription = when {
+                                val baseState = when {
                                     piece?.kind == PieceKind.GENERATOR -> if (energy <= 0) "发射器，体力不足，暂不能产出" else "发射器，点击消耗 1 点体力"
                                     demand != null -> "${if (demand.satisfied) "需求已满足" else "需求仍欠缺"}，订单 ${demand.orderId}，${demand.available}/${demand.required}"
                                     else -> "没有当前订单需求"
                                 }
+                                stateDescription = if (piece != null && isMaxLevel(piece, content)) "$baseState，已是最高级" else baseState
                                 if (piece != null) customActions = listOf(CustomAccessibilityAction("存入仓库") { currentStore(index); true })
                                 onClick { onTap(index); true }
                             },
-                    )
+                    ) {
+                        if (isMergeHintCell) {
+                            Box(
+                                Modifier
+                                    .matchParentSize()
+                                    .graphicsLayer {
+                                        alpha = (hintState.value as? BoardHint.MergePair)?.alpha ?: 0f
+                                    }
+                                    .border(2.dp, SelectionYellow, RoundedCornerShape(10.dp))
+                                    .testTag("merge_hint_$index"),
+                            )
+                        }
+                    }
                 }
 
                 // Layer 2: PieceLayer (unclipped, keyed by piece.uid, zero node semantics on piece wrappers)
@@ -987,6 +1195,19 @@ private fun MergeBoard(
                                 label = "mergeCueScale",
                             )
 
+                            val isMergeHintPiece = mergeHintKey?.let { (pair, _) -> index == pair.first || index == pair.second } == true
+                            val mergeWobbleCycle = if (isMergeHintPiece) mergeHintKey?.second else null
+                            val wobbleAngle = remember { Animatable(0f) }
+                            LaunchedEffect(mergeWobbleCycle, motionEnabled) {
+                                if (!motionEnabled || mergeWobbleCycle == null) {
+                                    wobbleAngle.snapTo(0f)
+                                } else {
+                                    wobbleAngle.animateTo(4f, Motion.settle(Motion.QUICK))
+                                    wobbleAngle.animateTo(-4f, Motion.jellyX(Motion.PANEL))
+                                    wobbleAngle.animateTo(0f, Motion.jellyX(Motion.PANEL))
+                                }
+                            }
+
                             Box(
                                 Modifier
                                     .offset {
@@ -1000,13 +1221,14 @@ private fun MergeBoard(
                                     .graphicsLayer {
                                         val ox = (if (ps.hasSyncMove) ps.syncOffsetX else ps.offsetX.value) + ps.neighborOffsetX.value + ps.shakeX.value
                                         val oy = (if (ps.hasSyncMove) ps.syncOffsetY else ps.offsetY.value) + ps.neighborOffsetY.value + ps.pressLiftY.value
-                                        val cue = hintState.value?.takeIf { !hintsPaused && it.uid == piece.uid }?.scale ?: 1f
+                                        val cue = (hintState.value as? BoardHint.Generator)?.hint?.takeIf { !hintsPaused && it.uid == piece.uid }?.scale ?: 1f
                                         val syBase = if (ps.useSyncScaleY) ps.syncScaleY else ps.jelly.y.value
                                         val mult = ps.pressScale.value * ps.hoverScale.value * ps.neighborScale.value * cue * mergeCueScale
                                         translationX = ox
                                         translationY = oy
                                         scaleX = ps.jelly.x.value * mult
                                         scaleY = syBase * mult
+                                        rotationZ = wobbleAngle.value
                                         alpha = (if (ps.forceVisible) 1f else ps.alpha.value) * ps.dragOrigAlpha.value
                                         transformOrigin = TransformOrigin(0.5f, 0.9f)
                                     },
@@ -1014,7 +1236,7 @@ private fun MergeBoard(
                             ) {
                                 GameImage(piece.asset, null, Modifier.fillMaxSize().padding(if (piece.kind == PieceKind.ITEM) 2.dp else 0.dp))
                                 if (piece.kind == PieceKind.GENERATOR) {
-                                    val badgePhase = hintKey?.takeIf { it.first == piece.uid }?.second
+                                    val badgePhase = genHintKey?.takeIf { it.first == piece.uid }?.second
                                     if (badgePhase != null && badgePhase != GeneratorHintPhase.WAITING && dragFrom != index) {
                                         val noEnergy = badgePhase == GeneratorHintPhase.NO_ENERGY
                                         GeneratorEnergyBadge(
@@ -1022,7 +1244,7 @@ private fun MergeBoard(
                                             Modifier.align(Alignment.Center)
                                                 .size(cell * if (noEnergy) 0.46f else 0.64f)
                                                 .graphicsLayer {
-                                                    val active = hintState.value?.takeIf { !hintsPaused && it.uid == piece.uid }
+                                                    val active = (hintState.value as? BoardHint.Generator)?.hint?.takeIf { !hintsPaused && it.uid == piece.uid }
                                                     val cue = active?.scale ?: 1f
                                                     val badgeScale = if (noEnergy) 1f else (0.9f + 0.1f * (active?.badgeAlpha ?: 0f)) * cue
                                                     scaleX = badgeScale
@@ -1032,12 +1254,17 @@ private fun MergeBoard(
                                         )
                                     }
                                 }
+                                val maxLevel = isMaxLevel(piece, content)
                                 if (demand != null) {
                                     // A pending need is a plain dot; only a satisfied one becomes a check mark.
-                                    Box(Modifier.align(Alignment.BottomEnd).padding(1.dp).size(11.dp).background(CardPaper, CircleShape), contentAlignment = Alignment.Center) {
+                                    val demandAlign = if (maxLevel) Alignment.BottomStart else Alignment.BottomEnd
+                                    Box(Modifier.align(demandAlign).padding(1.dp).size(11.dp).background(CardPaper, CircleShape).testTag("demand_badge_$index"), contentAlignment = Alignment.Center) {
                                         if (demand.satisfied) Icon(Icons.Outlined.CheckCircle, null, Modifier.size(11.dp), tint = Leaf)
                                         else Box(Modifier.size(8.dp).background(DemandPendingInk, CircleShape))
                                     }
+                                }
+                                if (maxLevel) {
+                                    MaxLevelCrown(Modifier.align(Alignment.BottomEnd).padding(1.dp).testTag("max_crown_$index"), 13.dp)
                                 }
                             }
                         }
@@ -1056,7 +1283,14 @@ private fun MergeBoard(
     }
 }
 
-private data class DragPreview(val piece: Piece, val position: Offset, val size: Dp, val velocityX: Float = 0f)
+private data class SellUndoRecord(val index: Int, val chain: String, val level: Int, val price: Int, val name: String)
+
+private sealed interface BoardHint {
+    data class Generator(val hint: GeneratorHint) : BoardHint
+    data class MergePair(val pair: MergePairHint, val active: Boolean, val alpha: Float, val cycleIndex: Long) : BoardHint
+}
+
+private data class DragPreview(val piece: Piece, val position: Offset, val size: Dp, val velocityX: Float = 0f, val maxLevel: Boolean = false)
 
 /**
  * Day-one guidance is derived from the current state, so nothing new is persisted. The order of the
@@ -1196,9 +1430,7 @@ private fun DragPreviewOverlay(preview: State<DragPreview?>, screenOrigin: Offse
             }
         }
     }
-    GameImage(
-        drag.piece.asset,
-        null,
+    Box(
         Modifier.offset { IntOffset((drag.position.x - screenOrigin.x - halfSize).roundToInt(), (drag.position.y - screenOrigin.y - halfSize).roundToInt()) }
             .size(drag.size)
             .graphicsLayer {
@@ -1206,7 +1438,12 @@ private fun DragPreviewOverlay(preview: State<DragPreview?>, screenOrigin: Offse
                 scaleY = scale.value
                 rotationZ = tilt.value
             },
-    )
+    ) {
+        GameImage(drag.piece.asset, null, Modifier.fillMaxSize())
+        if (drag.maxLevel) {
+            MaxLevelCrown(Modifier.align(Alignment.BottomEnd).padding(1.dp), 13.dp)
+        }
+    }
 }
 
 private fun buildInkRingPath(width: Float, height: Float, padPx: Float, seed: Long): Path {

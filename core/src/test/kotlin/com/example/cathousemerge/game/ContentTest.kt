@@ -141,6 +141,28 @@ class ContentTest {
         assertInvalid(mapOf("days.json" to days), "订单必须恰好归属一个游戏日")
     }
 
+    @Test
+    fun t4_moodsAreValid() {
+        val content = load()
+        val cats = content.dialogue.almanac.map(AlmanacEntry::cat).toSet()
+        val seenMoods = mutableMapOf<String, MutableSet<String>>()
+        content.dialogue.scenes.values.forEach { scene ->
+            scene.lines.forEach { line ->
+                if (line.mood != null) {
+                    assertTrue("Invalid mood ${line.mood}", line.mood in setOf("happy", "turned"))
+                    assertTrue("Non-cat ${line.who} should not have mood", line.who in cats)
+                    seenMoods.getOrPut(line.who) { mutableSetOf() }.add(line.mood!!)
+                }
+            }
+        }
+        cats.forEach { cat ->
+            assertEquals("Cat $cat must use both happy and turned", setOf("happy", "turned"), seenMoods[cat])
+        }
+        val badDialogue = File(contentDirectory, "dialogue.json").readText()
+            .replaceFirst(""""mood": "turned"""", """"mood": "angry"""")
+        assertInvalid(mapOf("dialogue.json" to badDialogue), "无效表情")
+    }
+
     private fun assertFile(path: String) {
         assertTrue("缺少美术资源 $path", File(path).isFile)
     }

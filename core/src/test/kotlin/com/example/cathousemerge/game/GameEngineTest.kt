@@ -461,4 +461,75 @@ class GameEngineTest {
         }
         return state.copy(board = board, nextUid = uid)
     }
+
+    @Test
+    fun t9_maxLevelMergeIsRejected() {
+        val woodMax = withBoard(0 to item(1, "wood", 6), 1 to item(2, "wood", 6))
+        val woodRes = engine.reduce(woodMax, GameAction.Move(0, 1), now)
+        assertEquals("当前物品已经是最高级，无法再合成", woodRes.message)
+        assertEquals(woodMax, woodRes.state)
+
+        val metalMax = withBoard(0 to item(1, "metal", 5), 1 to item(2, "metal", 5))
+        val metalRes = engine.reduce(metalMax, GameAction.Move(0, 1), now)
+        assertEquals("当前物品已经是最高级，无法再合成", metalRes.message)
+        assertEquals(metalMax, metalRes.state)
+
+        val woodMerge = withBoard(0 to item(1, "wood", 5), 1 to item(2, "wood", 5))
+        val merged = engine.reduce(woodMerge, GameAction.Move(0, 1), now)
+        assertNull(merged.message)
+        assertEquals(GameEffect.MERGE, merged.effect)
+        assertNull(merged.state.board[0])
+        assertEquals("wood_6", merged.state.board[1]?.itemId)
+    }
+
+    @Test
+    fun t3_deliverListsAllMissing() {
+        val twoReq = OrderDef("t3_ord", 1, "normal", listOf(Requirement("wood", 2, 2), Requirement("metal", 1, 1)), 20, 10)
+        val customEngine = GameEngine(content.copy(
+            orders = listOf(twoReq),
+            days = listOf(content.day(1).copy(orderIds = listOf("t3_ord"))),
+        ))
+        val state = withBoard()
+        val result = customEngine.reduce(state, GameAction.Deliver("t3_ord"), now)
+        assertNull(result.effect)
+        assertEquals(state, result.state)
+        val msg = result.message.orEmpty()
+        assertTrue("Expected both items in '$msg'", "木片" in msg && "钉子" in msg)
+    }
+
+    @Test
+    fun t8_undoSell() {
+        val start = withBoard(2 to item(1, "wood", 2)).copy(day = 2, coins = 10)
+        val price = (content.itemById.getValue("wood_2").value / 2).coerceAtLeast(1)
+        val sold = engine.reduce(start, GameAction.Sell(2), now).state
+        assertNull(sold.board[2])
+        assertEquals(10 + price, sold.coins)
+
+        // 1. Undo succeeds and restores to original cell.
+        val undone = engine.reduce(sold, GameAction.UndoSell(2, "wood", 2, price), now)
+        assertNull(undone.message)
+        assertEquals("wood_2", undone.state.board[2]?.itemId)
+        assertEquals(10, undone.state.coins)
+
+        // 2. Rejected when coins are insufficient.
+        val poor = sold.copy(coins = price - 1)
+        val poorRes = engine.reduce(poor, GameAction.UndoSell(2, "wood", 2, price), now)
+        assertTrue(poorRes.message != null)
+        assertEquals(poor, poorRes.state)
+
+        // 3. Places in first empty cell when original cell is occupied.
+        val occupied = sold.copy(board = sold.board.toMutableList().apply { this[2] = item(99, "wood", 1) })
+        val fallback = engine.reduce(occupied, GameAction.UndoSell(2, "wood", 2, price), now)
+        assertNull(fallback.message)
+        assertEquals("wood_1", fallback.state.board[2]?.itemId)
+        assertEquals("wood_2", fallback.state.board[0]?.itemId)
+        assertEquals(10, fallback.state.coins)
+
+        // 4. Rejected when board is full.
+        val fullBoard = MutableList<Piece?>(BOARD_SIZE) { item(it.toLong() + 200, "wood", 1) }
+        val full = sold.copy(board = fullBoard)
+        val fullRes = engine.reduce(full, GameAction.UndoSell(2, "wood", 2, price), now)
+        assertEquals("棋盘满了，先腾个位置", fullRes.message)
+        assertEquals(full, fullRes.state)
+    }
 }

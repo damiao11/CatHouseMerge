@@ -1,5 +1,12 @@
 package com.example.cathousemerge
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -151,5 +158,69 @@ class GameFlowTest {
             val restored = com.example.cathousemerge.data.SaveRepository(compose.activity, model().ui.value.content!!).load().state!!
             assertEquals(state, restored)
         }
+    }
+
+    @Test
+    fun t6_discoveryBannerAndAlmanac() {
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("start_game").fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnIdle {
+            model().reset()
+            model().changeSettings(GameSettings(soundVolume = 0f, haptics = false, reducedMotion = true))
+        }
+        compose.onNodeWithTag("start_game").performClick()
+        skipDialogue()
+
+        compose.onNodeWithTag("bubble_1", useUnmergedTree = true).performClick()
+        compose.onNodeWithTag("cell_0").performClick()
+        compose.onNodeWithTag("cell_0").performClick()
+        var firstIdx = -1
+        var secondIdx = -1
+        compose.runOnIdle {
+            val board = model().ui.value.game!!.board
+            val indices = board.indices.filter { board[it]?.kind == PieceKind.ITEM && board[it]?.itemId == "wood_1" }
+            assertTrue("Expected at least 2 wood_1 on board", indices.size >= 2)
+            firstIdx = indices[0]
+            secondIdx = indices[1]
+        }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            dragCell(firstIdx, secondIdx)
+            compose.mainClock.advanceTimeBy(100L)
+            compose.onNodeWithTag("discovery_banner").assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(1_900L)
+            compose.onAllNodesWithTag("discovery_banner").assertCountEquals(0)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+
+        compose.onNodeWithTag("almanac_open").performClick()
+        compose.onNodeWithTag("almanac_tab_items").performClick()
+        compose.onNodeWithTag("item_entry_wood_2").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "已发现"))
+    }
+
+    @Test
+    fun t7_roomGallery() {
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("start_game").fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnIdle {
+            model().reset()
+            model().changeSettings(GameSettings(soundVolume = 0f, haptics = false, reducedMotion = true))
+        }
+        compose.onNodeWithTag("start_game").performClick()
+        skipDialogue()
+        compose.runOnIdle { model().dispatch(GameAction.DebugJump(4)) }
+        skipDialogue()
+
+        compose.onNodeWithTag("almanac_open").performClick()
+        compose.onNodeWithTag("almanac_tab_rooms").performClick()
+        compose.onNodeWithTag("room_card_porch").assertIsEnabled()
+        compose.onNodeWithTag("room_card_entry").assertIsDisplayed()
+        compose.onNodeWithText("第 4 天开始").assertIsDisplayed()
+
+        compose.onNodeWithTag("room_card_porch").performClick()
+        compose.onNodeWithTag("room_viewer").assertIsDisplayed()
+        compose.onNodeWithTag("room_viewer_after").assertIsDisplayed()
+        compose.onNodeWithTag("room_viewer_toggle").performClick()
+        compose.onNodeWithTag("room_viewer_before").assertIsDisplayed()
     }
 }

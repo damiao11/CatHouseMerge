@@ -145,6 +145,10 @@ object SoundCues {
                 after.coins > before.coins -> sfx += Sfx.COIN_FLY
                 rejected -> sfx += Sfx.UI_ERROR
             }
+            is GameAction.UndoSell -> when {
+                rejected -> sfx += Sfx.UI_ERROR
+                after.nextUid > before.nextUid -> sfx += Sfx.RETRIEVE_ITEM
+            }
             GameAction.ExpandWarehouse -> when {
                 after.warehouseCapacity > before.warehouseCapacity -> sfx += Sfx.COIN_FLY
                 rejected -> sfx += Sfx.UI_ERROR

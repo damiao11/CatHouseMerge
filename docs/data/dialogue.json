@@ -37,7 +37,8 @@
    "lines": [
     {
      "who": "daju",
-     "text": "扫得还行。边角还有灰。"
+     "text": "扫得还行。边角还有灰。",
+     "mood": "turned"
     },
     {
      "who": "player",
@@ -71,7 +72,8 @@
     },
     {
      "who": "daju",
-     "text": "……画得不像我。"
+     "text": "……画得不像我。",
+     "mood": "turned"
     },
     {
      "who": "daju",
@@ -167,11 +169,13 @@
     },
     {
      "who": "daju",
-     "text": "这房子算是你的了。"
+     "text": "这房子算是你的了。",
+     "mood": "happy"
     },
     {
      "who": "daju",
-     "text": "……暂时。"
+     "text": "……暂时。",
+     "mood": "turned"
     }
    ]
   },
@@ -215,7 +219,8 @@
     },
     {
      "who": "daju",
-     "text": "……你跟她长得有点像。就一点点。"
+     "text": "……你跟她长得有点像。就一点点。",
+     "mood": "turned"
     }
    ]
   },
@@ -247,7 +252,8 @@
    "lines": [
     {
      "who": "daju",
-     "text": "你手挺稳。"
+     "text": "你手挺稳。",
+     "mood": "happy"
     },
     {
      "who": "daju",
@@ -321,7 +327,8 @@
     },
     {
      "who": "daju",
-     "text": "别误会。我是怕你害怕。"
+     "text": "别误会。我是怕你害怕。",
+     "mood": "turned"
     },
     {
      "who": "daju",
@@ -339,7 +346,8 @@
     },
     {
      "who": "huahua",
-     "text": "（从纸箱后探出半个头）……"
+     "text": "（从纸箱后探出半个头）……",
+     "mood": "turned"
     },
     {
      "who": "daju",
@@ -351,7 +359,8 @@
     },
     {
      "who": "huahua",
-     "text": "……"
+     "text": "……",
+     "mood": "turned"
     }
    ]
   },
@@ -413,7 +422,8 @@
     },
     {
      "who": "huahua",
-     "text": "……你要是修，我可以在旁边看吗。"
+     "text": "……你要是修，我可以在旁边看吗。",
+     "mood": "turned"
     },
     {
      "who": "player",
@@ -421,7 +431,8 @@
     },
     {
      "who": "huahua",
-     "text": "那我明天出来。"
+     "text": "那我明天出来。",
+     "mood": "happy"
     }
    ]
   },
@@ -439,7 +450,8 @@
     },
     {
      "who": "huahua",
-     "text": "不是我要睡。是给以后来的小猫睡。"
+     "text": "不是我要睡。是给以后来的小猫睡。",
+     "mood": "turned"
     }
    ]
   },
@@ -475,11 +487,13 @@
     },
     {
      "who": "huahua",
-     "text": "合格。"
+     "text": "合格。",
+     "mood": "happy"
     },
     {
      "who": "huahua",
-     "text": "明天我可以睡沙发吗。"
+     "text": "明天我可以睡沙发吗。",
+     "mood": "happy"
     },
     {
      "who": "player",
@@ -509,7 +523,8 @@
     },
     {
      "who": "tuanzi",
-     "text": "……哦。那再睡三天。"
+     "text": "……哦。那再睡三天。",
+     "mood": "turned"
     },
     {
      "who": "tuanzi",
@@ -531,7 +546,8 @@
     },
     {
      "who": "tuanzi",
-     "text": "……我不是抱怨。"
+     "text": "……我不是抱怨。",
+     "mood": "turned"
     },
     {
      "who": "tuanzi",
@@ -579,7 +595,8 @@
     },
     {
      "who": "tuanzi",
-     "text": "你明天还来吗。"
+     "text": "你明天还来吗。",
+     "mood": "happy"
     }
    ]
   },
@@ -629,11 +646,13 @@
     },
     {
      "who": "tuanzi",
-     "text": "亮了。"
+     "text": "亮了。",
+     "mood": "happy"
     },
     {
      "who": "tuanzi",
-     "text": "原来这屋子亮着的时候，是这个样子的。"
+     "text": "原来这屋子亮着的时候，是这个样子的。",
+     "mood": "happy"
     },
     {
      "who": "tuanzi",
@@ -659,7 +678,8 @@
     },
     {
      "who": "meiqiu",
-     "text": "我没偷。"
+     "text": "我没偷。",
+     "mood": "turned"
     },
     {
      "who": "meiqiu",
@@ -671,7 +691,8 @@
     },
     {
      "who": "meiqiu",
-     "text": "你刚才那个眼神说了。"
+     "text": "你刚才那个眼神说了。",
+     "mood": "turned"
     }
    ]
   },
@@ -685,7 +706,8 @@
     },
     {
      "who": "meiqiu",
-     "text": "……我不是关心你。我是怕你把厨房烧了。"
+     "text": "……我不是关心你。我是怕你把厨房烧了。",
+     "mood": "turned"
     },
     {
      "who": "meiqiu",
@@ -703,7 +725,8 @@
     },
     {
      "who": "meiqiu",
-     "text": "……我不是在意。随便问问。"
+     "text": "……我不是在意。随便问问。",
+     "mood": "turned"
     },
     {
      "who": "meiqiu",
@@ -721,7 +744,8 @@
     },
     {
      "who": "meiqiu",
-     "text": "米白。跟牛奶一样。"
+     "text": "米白。跟牛奶一样。",
+     "mood": "happy"
     },
     {
      "who": "meiqiu",
@@ -779,7 +803,8 @@
     },
     {
      "who": "meiqiu",
-     "text": "……也别告诉别人。"
+     "text": "……也别告诉别人。",
+     "mood": "turned"
     }
    ]
   },
@@ -823,11 +848,13 @@
     },
     {
      "who": "meiqiu",
-     "text": "……再盛一碗。"
+     "text": "……再盛一碗。",
+     "mood": "happy"
     },
     {
      "who": "meiqiu",
-     "text": "别告诉大橘。它会笑话我。"
+     "text": "别告诉大橘。它会笑话我。",
+     "mood": "turned"
     }
    ]
   },
@@ -867,7 +894,8 @@
    "lines": [
     {
      "who": "ali",
-     "text": "草拔得还行。"
+     "text": "草拔得还行。",
+     "mood": "happy"
     },
     {
      "who": "ali",
@@ -879,7 +907,8 @@
     },
     {
      "who": "ali",
-     "text": "你要是能修好，它可能会开。"
+     "text": "你要是能修好，它可能会开。",
+     "mood": "happy"
     }
    ]
   },
@@ -931,7 +960,8 @@
     },
     {
      "who": "ali",
-     "text": "……你的。"
+     "text": "……你的。",
+     "mood": "turned"
     },
     {
      "who": "player",
@@ -997,15 +1027,18 @@
     },
     {
      "who": "ali",
-     "text": "……看什么看。"
+     "text": "……看什么看。",
+     "mood": "turned"
     },
     {
      "who": "ali",
-     "text": "这花坛，现在归我俩管。"
+     "text": "这花坛，现在归我俩管。",
+     "mood": "happy"
     },
     {
      "who": "ali",
-     "text": "你一半，我一半。花是共用的。"
+     "text": "你一半，我一半。花是共用的。",
+     "mood": "happy"
     }
    ]
   },
@@ -1023,7 +1056,8 @@
     },
     {
      "who": "huzi",
-     "text": "（背对着，坐在窗边）……"
+     "text": "（背对着，坐在窗边）……",
+     "mood": "turned"
     },
     {
      "who": "daju",
@@ -1053,7 +1087,8 @@
     },
     {
      "who": "huzi",
-     "text": "……她说过你会来。"
+     "text": "……她说过你会来。",
+     "mood": "turned"
     },
     {
      "who": "huzi",
@@ -1061,7 +1096,8 @@
     },
     {
      "who": "huzi",
-     "text": "我以为是哄我的。"
+     "text": "我以为是哄我的。",
+     "mood": "turned"
     }
    ]
   },
@@ -1141,11 +1177,13 @@
     },
     {
      "who": "huzi",
-     "text": "现在念出来了。"
+     "text": "现在念出来了。",
+     "mood": "happy"
     },
     {
      "who": "huzi",
-     "text": "我可以睡了。"
+     "text": "我可以睡了。",
+     "mood": "happy"
     }
    ]
   },
@@ -1177,7 +1215,8 @@
     },
     {
      "who": "daju",
-     "text": "……今晚可以睡这儿了。"
+     "text": "……今晚可以睡这儿了。",
+     "mood": "happy"
     },
     {
      "who": "daju",
@@ -1225,7 +1264,8 @@
     },
     {
      "who": "daju",
-     "text": "……留着好。"
+     "text": "……留着好。",
+     "mood": "happy"
     },
     {
      "who": "daju",

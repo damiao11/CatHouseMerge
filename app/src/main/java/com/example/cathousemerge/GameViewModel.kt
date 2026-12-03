@@ -15,6 +15,7 @@ import com.example.cathousemerge.game.GameSettings
 import com.example.cathousemerge.game.GameState
 import com.example.cathousemerge.game.MAX_ENERGY
 import com.example.cathousemerge.game.SoundCues
+import com.example.cathousemerge.game.awayMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
@@ -37,6 +38,8 @@ data class GameUiState(
     val message: String? = null,
     val messageId: Long = 0,
     val messageEffect: GameEffect? = null,
+    val discovery: String? = null,
+    val discoveryId: Long = 0,
     val error: String? = null,
 )
 
@@ -65,7 +68,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val saveRepository = SaveRepository(application, content)
                 val loaded = withContext(Dispatchers.IO) { saveRepository.load() }
                 val now = System.currentTimeMillis()
-                val game = gameEngine.recoverEnergy(loaded.state ?: gameEngine.newGame(now), now)
+                val backfilled = gameEngine.withDiscoveryBackfill(loaded.state ?: gameEngine.newGame(now))
+                val game = gameEngine.recoverEnergy(backfilled, now)
                 engine = gameEngine
                 repository = saveRepository
                 mutableUi.update { it.copy(content = content, game = game) }
@@ -95,7 +99,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val cues = SoundCues.forAction(gameEngine, action, state, result)
         cues.sfx.forEach(audio::play)
         cues.sting?.let(audio::playSting)
-        result.message?.let { showMessage(it, result.effect) }
+        if (!(action is GameAction.Deliver && result.effect == null)) {
+            result.message?.let { showMessage(it, result.effect) }
+        }
+        result.discovered?.let { itemId ->
+            mutableUi.update { it.copy(discovery = itemId, discoveryId = it.discoveryId + 1) }
+        }
         result.effect?.let(mutableEffects::tryEmit)
     }
 
@@ -124,11 +133,26 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearMessage() { mutableUi.update { it.copy(message = null, messageEffect = null) } }
 
+    fun clearDiscovery() { mutableUi.update { it.copy(discovery = null) } }
+
+    private var pausedAt: Long? = null
+
+    fun markPaused() {
+        pausedAt = System.currentTimeMillis()
+    }
+
     fun refreshEnergy() {
+        val now = System.currentTimeMillis()
+        val awayStart = pausedAt
+        pausedAt = null
         val state = mutableUi.value.game ?: return
         if (state.energy >= MAX_ENERGY) return
-        val recovered = engine?.recoverEnergy(state, System.currentTimeMillis()) ?: return
+        val recovered = engine?.recoverEnergy(state, now) ?: return
+        val gained = recovered.energy - state.energy
         updateGame(recovered)
+        if (awayStart != null) {
+            awayMessage(gained, now - awayStart, recovered.energy >= MAX_ENERGY)?.let { showMessage(it) }
+        }
     }
 
     fun flushSave() {

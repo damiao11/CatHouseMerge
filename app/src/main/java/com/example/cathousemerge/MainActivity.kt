@@ -67,6 +67,9 @@ class MainActivity : ComponentActivity() {
                         onSettings = model::changeSettings,
                         onReset = model::reset,
                         onMessageShown = model::clearMessage,
+                        discovery = ui.discovery,
+                        discoveryId = ui.discoveryId,
+                        onDiscoveryShown = model::clearDiscovery,
                     )
                 }
             } else {
@@ -95,6 +98,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        gameViewModel.markPaused()
         gameViewModel.flushSave()
         super.onPause()
     }

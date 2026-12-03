@@ -185,4 +185,54 @@ class OrderAndCoverRegressionTest {
             compose.mainClock.autoAdvance = true
         }
     }
+
+    @Test fun t3_missingLabelOnCard() {
+        val base = content()
+        val twoReq = OrderDef("t3_ord", 1, "normal", listOf(Requirement("wood", 2, 2), Requirement("metal", 1, 1)), 20, 10)
+        val customContent = base.copy(
+            orders = base.orders + twoReq,
+            days = base.days.map { if (it.day == 1) it.copy(orderIds = listOf("t3_ord")) else it },
+        )
+        val engine = GameEngine(customContent)
+        var state by mutableStateOf(engine.newGame(System.currentTimeMillis()).copy(tutorialDone = true, bubble = emptyList(), seenDialogue = setOf("d1_intro")))
+        var message by mutableStateOf<String?>(null)
+        var messageId by mutableStateOf(0L)
+        compose.setContent {
+            CatTheme {
+                CatHouseApp(
+                    customContent,
+                    state,
+                    GameSettings(reducedMotion = true),
+                    message,
+                    messageId,
+                    { action ->
+                        val res = engine.reduce(state, action)
+                        state = res.state
+                        if (!(action is GameAction.Deliver && res.effect == null)) {
+                            res.message?.let { message = it; messageId++ }
+                        }
+                    },
+                    {},
+                    {},
+                    { message = null },
+                )
+            }
+        }
+        compose.onNodeWithTag("start_game").performClick()
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("deliver_t3_ord").performClick()
+            compose.mainClock.advanceTimeBy(50L)
+            compose.onNodeWithTag("order_missing_t3_ord").assertIsDisplayed()
+            compose.onNodeWithTag("order_missing_t3_ord").assertTextContains("木片", substring = true)
+            compose.onNodeWithTag("order_missing_t3_ord").assertTextContains("钉子", substring = true)
+            compose.onAllNodesWithTag("game_toast").assertCountEquals(0)
+
+            compose.mainClock.advanceTimeBy(2450L)
+            compose.onAllNodesWithTag("order_missing_t3_ord").assertCountEquals(0)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
 }
