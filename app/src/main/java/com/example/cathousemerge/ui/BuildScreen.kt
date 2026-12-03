@@ -57,7 +57,7 @@ internal fun BuildScreen(content: GameContent, state: GameState, settings: GameS
         val sheetMaxHeight = maxHeight * (if (scale > 1.2f) .61f else .51f)
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                GameSquareButton(Icons.AutoMirrored.Outlined.ArrowBack, "返回棋盘", Modifier.width(42.dp).height(48.dp).testTag("build_back")) { onNavigate("board") }
+                GameSquareButton(Icons.AutoMirrored.Outlined.ArrowBack, "返回棋盘", Modifier.width(42.dp).height(48.dp).testTag("build_back"), Sfx.UI_BACK) { onNavigate("board") }
                 Column(Modifier.weight(1f)) {
                     Text(roomName(today.room), fontSize = 18.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold)
                     Text("第${state.day}天 · 给旧屋一点新意", fontSize = 10.sp, lineHeight = 15.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)

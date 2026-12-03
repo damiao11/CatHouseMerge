@@ -31,8 +31,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.cathousemerge.audio.LocalGameAudio
 import com.example.cathousemerge.game.DialogueLine
 import com.example.cathousemerge.game.DialogueScene
+import com.example.cathousemerge.game.Sfx
+import com.example.cathousemerge.game.SoundCues
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -47,6 +50,8 @@ internal fun DialogueOverlay(
 ) {
     ProvideMotion(reducedMotion) {
     val motionEnabled = LocalMotionEnabled.current
+    val audio = LocalGameAudio.current
+    LaunchedEffect(id) { audio.play(Sfx.DIALOG_OPEN) }
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val textStyle = TextStyle(fontFamily = BodyFont, fontSize = 20.sp, lineHeight = 32.sp, color = Ink)
@@ -69,6 +74,11 @@ internal fun DialogueOverlay(
         var page by rememberSaveable(id, bodyWidthPx, density.fontScale) { mutableIntStateOf(0) }
         val line = pages.getOrNull(page) ?: return@BoxWithConstraints
         var visible by remember(id, page, bodyWidthPx, density.fontScale) { mutableIntStateOf(if (!motionEnabled) line.text.length else 0) }
+        // Each cat meows once per scene, the first time it speaks.
+        val catsHeard = remember(id) { mutableSetOf<String>() }
+        LaunchedEffect(id, line.who) {
+            if (catsHeard.add(line.who)) SoundCues.cat(line.who)?.let(audio::play)
+        }
         LaunchedEffect(id, page, bodyWidthPx, motionEnabled) {
             if (!motionEnabled) {
                 visible = line.text.length
@@ -76,6 +86,7 @@ internal fun DialogueOverlay(
                 while (visible < line.text.length) {
                     delay(33L)
                     visible = (visible + 1).coerceAtMost(line.text.length)
+                    if (visible % 3 == 0) audio.play(Sfx.TEXT_BLIP)
                 }
             }
         }

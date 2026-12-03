@@ -1,5 +1,7 @@
 package com.example.cathousemerge.ui
 
+import com.example.cathousemerge.game.Sfx
+import com.example.cathousemerge.audio.LocalGameAudio
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
@@ -21,6 +23,9 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -144,11 +149,12 @@ internal fun GameCoinIcon(modifier: Modifier = Modifier, size: Dp = 22.dp) {
 }
 
 @Composable
-internal fun GameSquareButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun GameSquareButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, sound: Sfx = Sfx.UI_TAP, onClick: () -> Unit) {
     val interactionSource = remember { MutableInteractionSource() }
+    val audio = LocalGameAudio.current
     Box(
         modifier
-            .clickable(interactionSource = interactionSource, indication = null, role = Role.Button, onClickLabel = label, onClick = onClick)
+            .clickable(interactionSource = interactionSource, indication = null, role = Role.Button, onClickLabel = label) { audio.play(sound); onClick() }
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
@@ -163,7 +169,7 @@ internal fun GameSquareButton(icon: ImageVector, label: String, modifier: Modifi
 internal fun GamePageHeader(title: String, onBack: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        GameSquareButton(Icons.AutoMirrored.Outlined.ArrowBack, "返回", Modifier.width(42.dp).height(48.dp), onBack)
+        GameSquareButton(Icons.AutoMirrored.Outlined.ArrowBack, "返回", Modifier.width(42.dp).height(48.dp), Sfx.UI_BACK, onBack)
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (trailing != null) {
             GamePanel(radius = 24.dp) {
@@ -231,8 +237,12 @@ internal fun GameSecondaryButton(
 @Composable
 private fun GameButtonSurface(onClick: () -> Unit, modifier: Modifier, enabled: Boolean, color: Color, content: @Composable RowScope.() -> Unit) {
     val interactionSource = remember { MutableInteractionSource() }
+    val audio = LocalGameAudio.current
     GamePanel(
-        modifier.heightIn(min = 48.dp).clickable(interactionSource = interactionSource, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
+        modifier.heightIn(min = 48.dp).clickable(interactionSource = interactionSource, indication = null, enabled = enabled, role = Role.Button) {
+            audio.play(Sfx.UI_TAP)
+            onClick()
+        },
         color = color,
         radius = 14.dp,
         interactionSource = interactionSource,
@@ -282,6 +292,13 @@ internal fun GameDialog(
     icon: (@Composable () -> Unit)? = null,
 ) {
     val motionEnabled = LocalMotionEnabled.current
+    val audio = LocalGameAudio.current
+    // Paper sounds only on a real open/close, not when the dialog first composes hidden.
+    var heardVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(visible) {
+        if (visible != heardVisible) audio.play(if (visible) Sfx.UI_PANEL_OPEN else Sfx.UI_PANEL_CLOSE)
+        heardVisible = visible
+    }
     val visibleState = remember { MutableTransitionState(false) }
     visibleState.targetState = visible
     val shouldMount = if (!motionEnabled) visible else (visibleState.currentState || visibleState.targetState || !visibleState.isIdle)

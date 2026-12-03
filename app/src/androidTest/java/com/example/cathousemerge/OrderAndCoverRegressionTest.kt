@@ -30,6 +30,7 @@ class OrderAndCoverRegressionTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private fun content() = ContentParser.parse { context.assets.open("content/$it").bufferedReader().use { it.readText() } }
     private fun capture(tag: String, name: String) {
+        if (!reportScreenshotsEnabled) return
         val bitmap = compose.onNodeWithTag(tag, true).captureToImage().asAndroidBitmap()
         val file = File(context.getExternalFilesDir("ui-review-20261126"), "$name.png")
         file.parentFile!!.mkdirs()

@@ -133,7 +133,10 @@ data class GameState(
 
 @Serializable
 data class GameSettings(
+    /** Sound effects. */
     val soundVolume: Float = 0.7f,
+    /** Background music, ambience and stings. */
+    val musicVolume: Float = 0.7f,
     val haptics: Boolean = true,
     val reducedMotion: Boolean = false,
 )

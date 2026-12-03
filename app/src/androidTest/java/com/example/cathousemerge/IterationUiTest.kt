@@ -30,6 +30,7 @@ class IterationUiTest {
     private fun content() = ContentParser.parse { name -> context.assets.open("content/$name").bufferedReader().use { it.readText() } }
     private fun capture(name: String) {
         compose.waitForIdle()
+        if (!reportScreenshotsEnabled) return
         // Capture the component surface, not the test activity's overlaid system bars.
         val node = if (name.contains("welcome")) compose.onNodeWithTag("welcome", useUnmergedTree = true) else compose.onRoot()
         val screenshot = node.captureToImage().asAndroidBitmap()

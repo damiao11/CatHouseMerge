@@ -34,7 +34,7 @@ macOS 命令行未配置 JDK 时，可先设置 Android Studio 的运行时路�
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ```
 
-游戏使用原子 JSON 存档和 DataStore 设置，退到后台会立即保存。调试版长按顶栏天数 3 秒可打开开发面板。音效当前采用本地合成提示音，正式音效与 BGM 待接入。中文字体使用随包附带的 Noto 子集，授权文件位于 `app/src/main/assets/licenses/`。
+游戏使用原子 JSON 存档和 DataStore 设置，退到后台会立即保存。调试版长按顶栏天数 3 秒可打开开发面板。BGM、环境声与 41 条音效已接入（`SoundPool` + `MediaPlayer`），设置里音乐和音效分开调节，实现与触发对应见 [15 §7.1](docs/15-音效与BGM.md)。中文字体使用随包附带的 Noto 子集，授权文件位于 `app/src/main/assets/licenses/`。
 
 ## 版本与迭代留档
 

@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.cathousemerge.R
+import com.example.cathousemerge.audio.LocalGameAudio
 import com.example.cathousemerge.game.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -675,6 +676,7 @@ private fun MergeBoard(
 ) {
     val motionEnabled = !reducedMotion
     val density = LocalDensity.current
+    val audio = LocalGameAudio.current
     val scope = rememberCoroutineScope()
     var dragFrom by remember { mutableStateOf<Int?>(null) }
     var rawHoverCell by remember { mutableStateOf<Int?>(null) }
@@ -793,6 +795,7 @@ private fun MergeBoard(
                                     if (!dragging && currentBoard.getOrNull(from) != null && (change.position - start).getDistance() >= 8.dp.toPx()) {
                                         dragging = true
                                         dragFrom = from
+                                        audio.play(Sfx.ITEM_PICK)
                                         motion.pressedCell = null
                                         currentBoard.getOrNull(from)?.let { motion.onDragBeginImmediate(it.uid, scope) }
                                     }

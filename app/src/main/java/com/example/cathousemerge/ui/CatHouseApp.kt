@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.example.cathousemerge.BuildConfig
+import com.example.cathousemerge.audio.LocalGameAudio
 import com.example.cathousemerge.game.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -90,6 +91,11 @@ fun CatHouseApp(
                 stampDay = state.day
             }
             prevDay = state.day
+        }
+        val audio = LocalGameAudio.current
+        val onTitle = !started || screen == "welcome"
+        LaunchedEffect(audio, onTitle, state.day, dialogueId != null) {
+            audio.setScene(SoundCues.music(state.day, onTitle), SoundCues.ambience(state.day, onTitle), ducked = dialogueId != null)
         }
         val latestOnAction by rememberUpdatedState(onAction)
         val latestMessageShown by rememberUpdatedState(onMessageShown)
@@ -140,6 +146,7 @@ fun CatHouseApp(
             choicePending = needsChoice && intro == null && catScene == null
         }
         BackHandler(enabled = started && (screen != "board" || dialogueId != null || showDebug)) {
+            audio.play(Sfx.UI_BACK)
             when {
                 showDebug -> showDebug = false
                 dialogueId != null -> { dialogueId?.let { onAction(GameAction.SeenDialogue(it)) }; dialogueId = null }

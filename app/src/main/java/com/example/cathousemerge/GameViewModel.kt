@@ -3,6 +3,7 @@ package com.example.cathousemerge
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.cathousemerge.audio.GameAudio
 import com.example.cathousemerge.data.SaveRepository
 import com.example.cathousemerge.data.SettingsRepository
 import com.example.cathousemerge.game.ContentParser
@@ -13,6 +14,7 @@ import com.example.cathousemerge.game.GameEngine
 import com.example.cathousemerge.game.GameSettings
 import com.example.cathousemerge.game.GameState
 import com.example.cathousemerge.game.MAX_ENERGY
+import com.example.cathousemerge.game.SoundCues
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
@@ -45,6 +47,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val mutableEffects = MutableSharedFlow<GameEffect>(extraBufferCapacity = 8)
     val effects = mutableEffects.asSharedFlow()
     private val settingsRepository = SettingsRepository(application)
+    /** Lives as long as the game state so music keeps playing across configuration changes. */
+    val audio = GameAudio(application)
     private var engine: GameEngine? = null
     private var repository: SaveRepository? = null
 
@@ -85,8 +89,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dispatch(action: GameAction) {
         val state = mutableUi.value.game ?: return
-        val result = engine?.reduce(state, action) ?: return
+        val gameEngine = engine ?: return
+        val result = gameEngine.reduce(state, action)
         updateGame(result.state)
+        val cues = SoundCues.forAction(gameEngine, action, state, result)
+        cues.sfx.forEach(audio::play)
+        cues.sting?.let(audio::playSting)
         result.message?.let { showMessage(it, result.effect) }
         result.effect?.let(mutableEffects::tryEmit)
     }
@@ -107,6 +115,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         updateGame(state)
         flushSave()
         mutableUi.update { it.copy(message = null, messageId = it.messageId + 1, messageEffect = null) }
+    }
+
+    override fun onCleared() {
+        audio.release()
+        super.onCleared()
     }
 
     fun clearMessage() { mutableUi.update { it.copy(message = null, messageEffect = null) } }
