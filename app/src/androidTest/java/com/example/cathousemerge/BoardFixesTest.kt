@@ -136,4 +136,154 @@ class BoardFixesTest {
         compose.runOnIdle { state = state.copy(tutorialDone = false, day = 2) }
         compose.onAllNodesWithTag("tutorial_tip").assertCountEquals(0)
     }
+
+    @Test fun t1_mergePairHintReplacesGeneratorHint() {
+        val content = content()
+        val state = dayOneState().copy(
+            bubble = emptyList(),
+            board = boardWith(
+                0 to Piece(1, "wood", 1, PieceKind.GENERATOR),
+                1 to Piece(2, "wood", 1, PieceKind.ITEM),
+                2 to Piece(3, "wood", 1, PieceKind.ITEM),
+            ),
+            nextUid = 4,
+        )
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalHintClockMs provides { compose.mainClock.currentTime }) {
+                CatTheme {
+                    Box(Modifier.width(360.dp).height(780.dp)) {
+                        BoardScreen(content, state, GameSettings(reducedMotion = false), {}, {}, {})
+                    }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(GeneratorHints.IDLE_MS + 500L)
+        compose.onNodeWithTag("merge_hint_1").assertExists()
+        compose.onNodeWithTag("merge_hint_2").assertExists()
+        compose.onAllNodesWithTag("generator_energy_badge").assertCountEquals(0)
+
+        compose.onNodeWithTag("cell_1").performTouchInput { down(center) }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onAllNodesWithTag("merge_hint_1").assertCountEquals(0)
+        compose.onAllNodesWithTag("merge_hint_2").assertCountEquals(0)
+        compose.onNodeWithTag("cell_1").performTouchInput { cancel() }
+    }
+
+    @Test fun t9_crownShowsOnlyOnMaxLevel() {
+        val base = content()
+        val testOrder = OrderDef("t9_ord", 1, "normal", listOf(Requirement("wood", 6, 1)), 100, 10)
+        val customContent = base.copy(
+            orders = base.orders + testOrder,
+            days = base.days.map { if (it.day == 1) it.copy(orderIds = listOf("t9_ord") + it.orderIds) else it },
+        )
+        val state = dayOneState().copy(
+            bubble = emptyList(),
+            board = boardWith(
+                0 to Piece(1, "wood", 6, PieceKind.ITEM),
+                1 to Piece(2, "wood", 5, PieceKind.ITEM),
+            ),
+            nextUid = 3,
+        )
+        compose.setContent {
+            CatTheme {
+                Box(Modifier.width(360.dp).height(780.dp)) {
+                    BoardScreen(customContent, state, GameSettings(reducedMotion = true), {}, {}, {})
+                }
+            }
+        }
+        compose.onNodeWithTag("max_crown_0").assertExists()
+        compose.onAllNodesWithTag("max_crown_1").assertCountEquals(0)
+        compose.onNodeWithTag("demand_badge_0").assertExists()
+        val crownBounds = compose.onNodeWithTag("max_crown_0").fetchSemanticsNode().boundsInRoot
+        val demandBounds = compose.onNodeWithTag("demand_badge_0").fetchSemanticsNode().boundsInRoot
+        assertFalse("crown $crownBounds overlaps demand $demandBounds", crownBounds.overlaps(demandBounds))
+    }
+
+    @Test fun t2_infoShowsNextLevel() {
+        val content = content()
+        val state = dayOneState().copy(
+            bubble = emptyList(),
+            board = boardWith(
+                0 to Piece(1, "wood", 1, PieceKind.ITEM),
+                1 to Piece(2, "wood", 6, PieceKind.ITEM),
+            ),
+            nextUid = 3,
+        )
+        compose.setContent {
+            CatTheme {
+                Box(Modifier.width(360.dp).height(780.dp)) {
+                    BoardScreen(content, state, GameSettings(reducedMotion = true), {}, {}, {})
+                }
+            }
+        }
+        val unselectedBounds = compose.onNodeWithTag("board").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag("cell_0").performClick()
+        compose.onNodeWithTag("item_next_level").assertTextContains("木片", substring = true)
+        assertEquals(unselectedBounds, compose.onNodeWithTag("board").fetchSemanticsNode().boundsInRoot)
+
+        compose.onNodeWithTag("cell_1").performClick()
+        compose.onNodeWithTag("item_next_level").assertTextContains("最高级", substring = true)
+        assertEquals(unselectedBounds, compose.onNodeWithTag("board").fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test fun t5_energyPopover() {
+        val content = content()
+        val state = dayOneState().copy(bubble = emptyList(), energy = 62)
+        compose.setContent {
+            CatTheme {
+                Box(Modifier.width(360.dp).height(780.dp)) {
+                    BoardScreen(content, state, GameSettings(reducedMotion = true), {}, {}, {})
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("体力", substring = true).performClick()
+        compose.onNodeWithTag("energy_popover").assertIsDisplayed()
+        compose.onNodeWithTag("energy_popover").assertTextContains("回满", substring = true)
+    }
+
+    @Test fun t8_undoSellChip() {
+        val content = content()
+        val engine = GameEngine(content)
+        var state by mutableStateOf(
+            dayOneState().copy(
+                day = 2,
+                coins = 20,
+                bubble = emptyList(),
+                board = boardWith(0 to Piece(1, "wood", 1, PieceKind.ITEM)),
+                nextUid = 2,
+            ),
+        )
+        compose.setContent {
+            CatTheme {
+                Box(Modifier.width(360.dp).height(780.dp)) {
+                    BoardScreen(content, state, GameSettings(reducedMotion = true), { action ->
+                        state = engine.reduce(state, action).state
+                    }, {}, {})
+                }
+            }
+        }
+        compose.onNodeWithTag("cell_0").performClick()
+        compose.onNodeWithTag("sell_selected").performClick()
+        compose.onNodeWithTag("sell_undo").assertIsDisplayed()
+        compose.onNodeWithTag("sell_undo").performClick()
+        compose.runOnIdle {
+            assertEquals("wood_1", state.board[0]?.itemId)
+            assertEquals(20, state.coins)
+        }
+        compose.onAllNodesWithTag("sell_undo").assertCountEquals(0)
+
+        compose.onNodeWithTag("cell_0").performClick()
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("sell_selected").performClick()
+            compose.mainClock.advanceTimeBy(50L)
+            compose.onNodeWithTag("sell_undo").assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(4_050L)
+            compose.onAllNodesWithTag("sell_undo").assertCountEquals(0)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
 }

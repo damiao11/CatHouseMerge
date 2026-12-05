@@ -1,12 +1,15 @@
 package com.example.cathousemerge.ui
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.*
@@ -14,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -22,8 +26,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.cathousemerge.game.*
+import kotlinx.coroutines.delay
 
 internal val DemandPending = Color(0xFFFFF0CA)
 internal val DemandPendingInk = Color(0xFF906126)
@@ -78,6 +85,8 @@ internal fun OrderCard(
     val density = LocalDensity.current
     var shakeTrigger by remember { mutableIntStateOf(0) }
     val shakeX = remember { Animatable(0f) }
+    var missingVisible by remember { mutableStateOf(false) }
+    val missingAlpha = remember { Animatable(0f) }
     LaunchedEffect(shakeTrigger, motionEnabled) {
         if (shakeTrigger > 0 && motionEnabled) {
             val velocity = with(density) { 6.dp.toPx() } * 85f
@@ -87,6 +96,26 @@ internal fun OrderCard(
             shakeX.snapTo(0f)
         }
     }
+    LaunchedEffect(shakeTrigger, motionEnabled) {
+        if (shakeTrigger > 0 && !ready && !done) {
+            missingVisible = true
+            missingAlpha.snapTo(1f)
+            delay(2400L)
+            if (motionEnabled) missingAlpha.animateTo(0f, Motion.glide(Motion.NORMAL))
+            missingVisible = false
+        }
+    }
+    LaunchedEffect(ready, done) {
+        if (ready || done) missingVisible = false
+    }
+    val missingText = remember(order, progress, content) {
+        val parts = order.req.mapIndexedNotNull { index, req ->
+            val count = (progress.getOrNull(index) ?: 0).coerceIn(0, req.count)
+            val need = req.count - count
+            if (need > 0) "${need}个${content.itemById[req.itemId]?.name ?: req.itemId}" else null
+        }
+        if (parts.isEmpty()) "" else "还差 ${parts.joinToString("、")}"
+    }
     GamePanel(Modifier.width(width).height(104.dp)
         .graphicsLayer { translationX = shakeX.value }
         .testTag("order_${order.id}")
@@ -94,33 +123,68 @@ internal fun OrderCard(
         Row(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val cat = catForDay(order.day)
-            GameImage("cat_$cat", "${catName(cat)}的订单", Modifier.size(avatarSize).testTag("order_avatar_${order.id}"))
-            Row(Modifier.weight(1f).testTag("order_items_${order.id}"),
-                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                order.req.forEachIndexed { index, req ->
-                    val count = if (done) req.count else (progress.getOrNull(index) ?: 0).coerceIn(0, req.count)
-                    val satisfied = count >= req.count
-                    val item = content.itemById[req.itemId]
-                    val name = item?.name ?: req.itemId
-                    Column(Modifier.weight(1f).testTag("requirement_${order.id}_$index")
-                        .semantics(mergeDescendants = true) {
-                            stateDescription = if (satisfied) "已满足 $count/${req.count}" else "未满足 $count/${req.count}"
-                            contentDescription = "$name $count/${req.count}"
-                        }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Box(Modifier.size(itemSize).testTag("order_item_${order.id}_$index")) {
-                            GameImage(item?.asset ?: "ic_${req.itemId}", null, Modifier.fillMaxSize())
-                            if (satisfied) Box(Modifier.align(Alignment.BottomEnd).size(13.dp).background(ReadyGreen, CircleShape)
-                                .border(1.dp, ReadyOutline, CircleShape), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.Check, null, Modifier.size(10.dp), tint = Leaf)
+            Crossfade(
+                targetState = ready && !done,
+                animationSpec = if (motionEnabled) Motion.glide(Motion.NORMAL) else tween(0),
+                label = "orderCatMood",
+            ) { isHappy ->
+                GameImage(
+                    if (isHappy) "cat_${cat}_happy" else "cat_$cat",
+                    "${catName(cat)}的订单",
+                    Modifier.size(avatarSize).testTag("order_avatar_${order.id}"),
+                )
+            }
+            Box(Modifier.weight(1f)) {
+                Row(Modifier.fillMaxWidth().testTag("order_items_${order.id}"),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    order.req.forEachIndexed { index, req ->
+                        val count = if (done) req.count else (progress.getOrNull(index) ?: 0).coerceIn(0, req.count)
+                        val satisfied = count >= req.count
+                        val item = content.itemById[req.itemId]
+                        val name = item?.name ?: req.itemId
+                        Column(Modifier.weight(1f).testTag("requirement_${order.id}_$index")
+                            .semantics(mergeDescendants = true) {
+                                stateDescription = if (satisfied) "已满足 $count/${req.count}" else "未满足 $count/${req.count}"
+                                contentDescription = "$name $count/${req.count}"
+                            }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Box(Modifier.size(itemSize).testTag("order_item_${order.id}_$index")) {
+                                GameImage(item?.asset ?: "ic_${req.itemId}", null, Modifier.fillMaxSize())
+                                if (satisfied) Box(Modifier.align(Alignment.BottomEnd).size(13.dp).background(ReadyGreen, CircleShape)
+                                    .border(1.dp, ReadyOutline, CircleShape), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.Check, null, Modifier.size(10.dp), tint = Leaf)
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
+                                Text(name, Modifier.weight(1f, fill = false), fontSize = 12.sp, lineHeight = 16.sp,
+                                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Ink)
+                                Text("$count/${req.count}", Modifier.testTag("order_count_${order.id}_$index"), fontSize = 14.sp, lineHeight = 18.sp,
+                                    fontWeight = FontWeight.Bold, color = if (satisfied) Leaf else DemandPendingInk, maxLines = 1)
                             }
                         }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
-                            Text(name, Modifier.weight(1f, fill = false), fontSize = 12.sp, lineHeight = 16.sp,
-                                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Ink)
-                            Text("$count/${req.count}", Modifier.testTag("order_count_${order.id}_$index"), fontSize = 14.sp, lineHeight = 18.sp,
-                                fontWeight = FontWeight.Bold, color = if (satisfied) Leaf else DemandPendingInk, maxLines = 1)
-                        }
+                    }
+                }
+                if (missingVisible && missingText.isNotEmpty()) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 1.dp)
+                            .graphicsLayer { alpha = missingAlpha.value }
+                            .background(CardPaper.copy(alpha = 0.96f), RoundedCornerShape(8.dp))
+                            .border(1.dp, DarkWood, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .testTag("order_missing_${order.id}")
+                            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                    ) {
+                        Text(
+                            missingText,
+                            fontSize = 10.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = DemandPendingInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }

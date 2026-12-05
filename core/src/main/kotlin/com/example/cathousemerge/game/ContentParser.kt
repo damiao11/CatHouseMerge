@@ -142,6 +142,9 @@ object ContentParser {
                     "对话 $id 使用了未知角色 ${line.who}"
                 }
                 require(line.text.isNotBlank()) { "对话 $id 存在空台词" }
+                require(line.mood == null || line.mood in setOf("happy", "turned")) {
+                    "对话 $id 使用了无效表情 ${line.mood}"
+                }
             }
         }
     }

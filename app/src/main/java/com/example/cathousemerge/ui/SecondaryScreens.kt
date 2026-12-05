@@ -3,16 +3,22 @@ package com.example.cathousemerge.ui
 import com.example.cathousemerge.audio.LocalGameAudio
 import android.os.SystemClock
 import android.util.Log
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -21,13 +27,18 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,7 +91,7 @@ internal fun SummaryScreen(content: GameContent, state: GameState, onAction: (Ga
                 )
                 if (!ready) Text("完成今天的订单和建造后，就可以迎接明天。", Modifier.padding(top = 12.dp), color = CardPaper, style = MaterialTheme.typography.bodySmall)
             } else {
-                GamePrimaryButton("看看陪伴你的猫", onClick = { onNavigate("almanac") }, modifier = Modifier.fillMaxWidth())
+                GamePrimaryButton("看看陪伴你的猫", onClick = { onNavigate("almanac_rooms") }, modifier = Modifier.fillMaxWidth())
             }
             GameSecondaryButton("回到棋盘", onClick = { onNavigate("board") }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
         }
@@ -190,7 +201,12 @@ private fun WarehouseSlot(content: GameContent, state: GameState, index: Int, mo
     ) {
         when {
             piece != null -> {
-                GameImage(piece.asset, "取出${pieceName(piece, content)}", Modifier.fillMaxWidth().weight(1f))
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    GameImage(piece.asset, "取出${pieceName(piece, content)}", Modifier.fillMaxSize())
+                    if (isMaxLevel(piece, content)) {
+                        MaxLevelCrown(Modifier.align(Alignment.BottomEnd).testTag("warehouse_crown_$index"), 14.dp)
+                    }
+                }
                 Text(pieceName(piece, content), fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold,
                     color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${piece.level}级 · 取回", fontSize = 9.sp, lineHeight = 12.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -227,24 +243,173 @@ private fun Modifier.dashedRoundBorder(color: Color, radius: Dp): Modifier = dra
     )
 }
 
+private val LETTER_UNLOCK_DAYS = listOf(6, 12, 21)
+private val ROOM_ORDER = listOf("porch", "entry", "living", "bedroom", "kitchen", "yard", "attic", "whole")
+
 private fun warehousePrice(capacity: Int): Int = listOf(450, 630, 885, 1235, 1730, 2420).getOrElse(capacity - 6) { 0 }
 
 @Composable
-internal fun AlmanacScreen(content: GameContent, state: GameState, onBack: () -> Unit) {
+internal fun AlmanacScreen(content: GameContent, state: GameState, initialTab: String = "cats", onBack: () -> Unit) {
+    var tab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
     var selectedCat by remember { mutableStateOf<String?>(null) }
     var lastCat by remember { mutableStateOf<String?>(null) }
     if (selectedCat != null) lastCat = selectedCat
     var letter by remember { mutableStateOf<Int?>(null) }
     var lastLetter by remember { mutableStateOf<Int?>(null) }
     if (letter != null) lastLetter = letter
+    var selectedItem by remember { mutableStateOf<ItemDef?>(null) }
+    var lastItem by remember { mutableStateOf<ItemDef?>(null) }
+    if (selectedItem != null) lastItem = selectedItem
+    var viewerRoom by remember { mutableStateOf<String?>(null) }
+    var viewerShowAfter by remember { mutableStateOf(true) }
+    val context = LocalContext.current
+    val motionEnabled = LocalMotionEnabled.current
+    LaunchedEffect(viewerRoom) {
+        viewerRoom?.let { room ->
+            preloadScene(context, "rooms/room_${room}_before.webp")
+            preloadScene(context, "rooms/room_${room}_after.webp")
+        }
+    }
+    BackHandler(enabled = viewerRoom != null) { viewerRoom = null }
     val known = state.unlockedCats
+    val countText = when (tab) {
+        "items" -> "${state.discovered.count { it in content.itemById }} / ${content.items.size}"
+        "rooms" -> {
+            val rooms = content.days.groupBy(DayDef::room)
+            val doneCount = rooms.count { (_, days) -> days.all { it.day in state.builtDays } }
+            "$doneCount / ${rooms.size}"
+        }
+        else -> "${known.size} / 6"
+    }
     Box(Modifier.fillMaxSize()) {
         GameBackground(Modifier.matchParentSize())
         Column(Modifier.fillMaxSize()) {
-            GamePageHeader("住在这里的猫", onBack) {
-                Text("${known.size} / 6", style = MaterialTheme.typography.titleSmall, color = Ink, maxLines = 1)
+            GamePageHeader("图鉴", onBack) {
+                Text(countText, style = MaterialTheme.typography.titleSmall, color = Ink, maxLines = 1)
             }
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            GamePanel(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), radius = 14.dp) {
+                Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("cats" to "猫咪", "items" to "物品", "rooms" to "房间").forEach { (key, label) ->
+                        val selected = tab == key
+                        Box(
+                            Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) Wood else Color.Transparent)
+                                .clickable { tab = key }
+                                .padding(vertical = 8.dp)
+                                .testTag("almanac_tab_$key"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(label, style = MaterialTheme.typography.titleSmall, color = Ink, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                        }
+                    }
+                }
+            }
+            when (tab) {
+                "items" -> {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        content.chains.forEach { chain ->
+                            val unlocked = chain.unlockDay <= state.day
+                            val chainItems = chain.itemIds.mapNotNull { content.itemById[it] }
+                            val foundCount = chainItems.count { it.id in state.discovered }
+                            GamePanel(Modifier.fillMaxWidth()) {
+                                if (!unlocked) {
+                                    Row(
+                                        Modifier.fillMaxWidth().alpha(0.55f).padding(14.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(chain.name, style = MaterialTheme.typography.titleSmall, color = Ink)
+                                        Text("第 ${chain.unlockDay} 天解锁", style = MaterialTheme.typography.bodySmall, color = Muted)
+                                    }
+                                } else {
+                                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Text(chain.name, style = MaterialTheme.typography.titleSmall, color = Ink)
+                                            Text("$foundCount / ${chainItems.size}", style = MaterialTheme.typography.bodySmall, color = Muted)
+                                        }
+                                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            chainItems.forEachIndexed { idx, item ->
+                                                val isDiscovered = item.id in state.discovered
+                                                Box(
+                                                    Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
+                                                        .background(if (isDiscovered) Paper else Line.copy(alpha = 0.25f))
+                                                        .clickable(enabled = isDiscovered) { selectedItem = item }
+                                                        .testTag("item_entry_${item.id}")
+                                                        .semantics { stateDescription = if (isDiscovered) "已发现" else "未发现" },
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    GameImage(
+                                                        item.asset,
+                                                        null,
+                                                        Modifier.size(40.dp),
+                                                        colorFilter = if (isDiscovered) null else ColorFilter.tint(Ink.copy(alpha = 0.35f), BlendMode.SrcIn),
+                                                    )
+                                                    if (idx == chainItems.lastIndex) {
+                                                        MaxLevelCrown(Modifier.align(Alignment.BottomEnd), 12.dp)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+                "rooms" -> {
+                    val roomsByKey = remember(content) { content.days.groupBy(DayDef::room) }
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ROOM_ORDER.chunked(2).forEach { pair ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                pair.forEach { room ->
+                                    val roomDays = roomsByKey[room].orEmpty()
+                                    val doneCount = roomDays.count { it.day in state.builtDays }
+                                    val allDone = roomDays.isNotEmpty() && doneCount == roomDays.size
+                                    val started = doneCount > 0
+                                    val firstDay = roomDays.minOfOrNull(DayDef::day) ?: 1
+                                    val imagePath = "rooms/room_${room}_${if (allDone) "after" else "before"}.webp"
+                                    GamePanel(
+                                        Modifier.weight(1f).aspectRatio(0.75f)
+                                            .clickable(enabled = allDone) { viewerRoom = room; viewerShowAfter = true }
+                                            .testTag("room_card_$room"),
+                                    ) {
+                                        Box(Modifier.fillMaxSize()) {
+                                            SceneImage(imagePath, roomName(room), Modifier.fillMaxSize())
+                                            if (!started) {
+                                                Box(Modifier.fillMaxSize().background(Paper.copy(alpha = 0.6f)))
+                                                Column(
+                                                    Modifier.align(Alignment.Center).padding(8.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    Icon(Icons.Outlined.Lock, null, Modifier.size(22.dp), tint = DarkWood)
+                                                    Text("第 $firstDay 天开始", style = MaterialTheme.typography.labelMedium, color = Ink, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                            Row(
+                                                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                                    .background(CardPaper.copy(alpha = 0.90f))
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(roomName(room), style = MaterialTheme.typography.titleSmall, color = Ink)
+                                                if (started && !allDone) {
+                                                    Text("$doneCount/${roomDays.size}", style = MaterialTheme.typography.labelMedium, color = Muted)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+                else -> {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("慢慢靠近，慢慢熟悉。", style = MaterialTheme.typography.bodyMedium, color = Muted)
                 GamePanel(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -252,8 +417,13 @@ internal fun AlmanacScreen(content: GameContent, state: GameState, onBack: () ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 cats.forEach { cat ->
                                     Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { selectedCat = cat }.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        CatAvatar(cat, Modifier.fillMaxWidth().aspectRatio(1f).alpha(if (cat in known) 1f else 0.25f))
-                                        Text(if (cat in known) catName(cat) else "还没遇见", Modifier.padding(top = 8.dp),
+                                        val desaturate = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) }
+                                        CatAvatar(
+                                            cat,
+                                            Modifier.fillMaxWidth().aspectRatio(1f).alpha(if (cat in known) 1f else 0.4f),
+                                            colorFilter = if (cat in known) null else desaturate,
+                                        )
+                                        Text(if (cat in known) catName(cat) else "？？？", Modifier.padding(top = 8.dp),
                                             style = MaterialTheme.typography.titleSmall, color = if (cat in known) Ink else Muted, maxLines = 1)
                                     }
                                 }
@@ -266,12 +436,13 @@ internal fun AlmanacScreen(content: GameContent, state: GameState, onBack: () ->
                         Text("外婆留下的信", style = MaterialTheme.typography.titleLarge, color = Ink)
                         Spacer(Modifier.height(6.dp))
                         content.dialogue.letters.forEachIndexed { index, item ->
-                            val unlocked = state.day >= listOf(6, 12, 21)[index] && (state.day > listOf(6, 12, 21)[index] || state.day in state.builtDays)
+                            val unlockDay = LETTER_UNLOCK_DAYS[index]
+                            val unlocked = state.day >= unlockDay && (state.day > unlockDay || state.day in state.builtDays)
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = unlocked) { letter = index }
                                 .padding(horizontal = 4.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(if (unlocked) Icons.Outlined.MailOutline else Icons.Outlined.Lock, null, Modifier.size(20.dp), tint = DarkWood)
                                 Spacer(Modifier.width(10.dp))
-                                Text(if (unlocked) item.title else "一封还没找到的信", Modifier.weight(1f),
+                                Text(if (unlocked) item.title else "第 $unlockDay 天修好后找到", Modifier.weight(1f),
                                     style = MaterialTheme.typography.titleSmall, color = if (unlocked) Ink else Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (index != content.dialogue.letters.lastIndex) HorizontalDivider(color = Line)
@@ -279,6 +450,8 @@ internal fun AlmanacScreen(content: GameContent, state: GameState, onBack: () ->
                     }
                 }
                 Spacer(Modifier.height(8.dp))
+            }
+                }
             }
         }
     }
@@ -310,6 +483,57 @@ internal fun AlmanacScreen(content: GameContent, state: GameState, onBack: () ->
         content = { activeLetter?.let { Text(it.text, style = MaterialTheme.typography.bodyLarge, color = Ink) } },
         confirm = { GamePrimaryButton("收好这封信", { letter = null }, Modifier.fillMaxWidth()) },
     )
+    val activeItem = selectedItem ?: lastItem
+    GameDialog(
+        visible = selectedItem != null && activeItem != null,
+        onDismissRequest = { selectedItem = null },
+        title = activeItem?.let { "${it.name} ${it.level}级" }.orEmpty(),
+        icon = { activeItem?.let { GameImage(it.asset, null, Modifier.size(64.dp)) } },
+        content = {
+            activeItem?.let { item ->
+                Text(itemDescription(Piece(0, item.chain, item.level, PieceKind.ITEM), content), style = MaterialTheme.typography.bodyMedium, color = Ink)
+                val nextItem = content.itemById["${item.chain}_${item.level + 1}"]
+                Text(
+                    if (nextItem != null) "两个合成 → ${nextItem.name} ${nextItem.level}级" else "已是最高级，无法再合成",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+            }
+        },
+        confirm = { GamePrimaryButton("知道了", { selectedItem = null }, Modifier.fillMaxWidth()) },
+    )
+    viewerRoom?.let { room ->
+        Box(Modifier.fillMaxSize().background(Ink).safeDrawingPadding().testTag("room_viewer")) {
+            Crossfade(
+                targetState = viewerShowAfter,
+                animationSpec = tween(if (motionEnabled) 600 else 0),
+                label = "roomViewer",
+            ) { after ->
+                SceneImage(
+                    "rooms/room_${room}_${if (after) "after" else "before"}.webp",
+                    roomName(room),
+                    Modifier.fillMaxSize().testTag(if (after) "room_viewer_after" else "room_viewer_before"),
+                )
+            }
+            Row(
+                Modifier.align(Alignment.TopStart).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GamePanel(Modifier.size(44.dp).clickable { viewerRoom = null }, radius = 12.dp) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回", Modifier.align(Alignment.Center).size(22.dp), tint = Ink)
+                }
+                GamePanel(radius = 12.dp) {
+                    Text(roomName(room), Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium, color = Ink)
+                }
+            }
+            GamePrimaryButton(
+                if (viewerShowAfter) "看看修缮前" else "看看修缮后",
+                { viewerShowAfter = !viewerShowAfter },
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp).testTag("room_viewer_toggle"),
+            )
+        }
+    }
 }
 
 @Composable

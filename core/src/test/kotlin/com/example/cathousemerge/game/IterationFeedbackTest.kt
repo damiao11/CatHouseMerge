@@ -189,4 +189,71 @@ class IterationFeedbackTest {
         assertEquals(GeneratorHintPhase.BADGE, reduced.phase)
         assertEquals(1f, reduced.scale, 0f)
     }
+
+    @Test fun t1_mergePairPriority() {
+        // Empty board -> null.
+        assertNull(MergeHints.find(content, List(BOARD_SIZE) { null }, emptySet(), "wood"))
+
+        // Generators never pair, and max-level items never pair.
+        val nonMergeBoard = state(
+            0 to generator(1, "wood", 1),
+            1 to generator(2, "wood", 1),
+            2 to Piece(3, "wood", 6, PieceKind.ITEM),
+            3 to Piece(4, "wood", 6, PieceKind.ITEM),
+        ).board
+        assertNull(MergeHints.find(content, nonMergeBoard, emptySet(), "wood"))
+
+        // Priority 1: nextId in demandedItemIds beats mainChain & lower level & closer distance.
+        val p1 = state(
+            0 to Piece(1, "wood", 1, PieceKind.ITEM),
+            1 to Piece(2, "wood", 1, PieceKind.ITEM),
+            20 to Piece(3, "fabric", 2, PieceKind.ITEM),
+            40 to Piece(4, "fabric", 2, PieceKind.ITEM),
+        ).board
+        assertEquals(MergePairHint(20, 40), MergeHints.find(content, p1, setOf("fabric_3"), "wood"))
+
+        // Priority 2: mainChain beats lower level & closer distance when neither is demanded.
+        val p2 = state(
+            0 to Piece(1, "fabric", 1, PieceKind.ITEM),
+            1 to Piece(2, "fabric", 1, PieceKind.ITEM),
+            10 to Piece(3, "wood", 2, PieceKind.ITEM),
+            30 to Piece(4, "wood", 2, PieceKind.ITEM),
+        ).board
+        assertEquals(MergePairHint(10, 30), MergeHints.find(content, p2, emptySet(), "wood"))
+
+        // Priority 3: lower level beats closer distance.
+        val p3 = state(
+            0 to Piece(1, "wood", 2, PieceKind.ITEM),
+            1 to Piece(2, "wood", 2, PieceKind.ITEM),
+            10 to Piece(3, "wood", 1, PieceKind.ITEM),
+            30 to Piece(4, "wood", 1, PieceKind.ITEM),
+        ).board
+        assertEquals(MergePairHint(10, 30), MergeHints.find(content, p3, emptySet(), "wood"))
+
+        // Priority 4: closer Manhattan distance beats smaller indices.
+        val p4 = state(
+            0 to Piece(1, "wood", 1, PieceKind.ITEM),
+            20 to Piece(2, "wood", 1, PieceKind.ITEM),
+            30 to Piece(3, "fabric", 1, PieceKind.ITEM),
+            31 to Piece(4, "fabric", 1, PieceKind.ITEM),
+        ).board
+        assertEquals(MergePairHint(30, 31), MergeHints.find(content, p4, emptySet(), null))
+
+        // Priority 5: smaller index breaks equal-distance ties deterministically.
+        val p5 = state(
+            5 to Piece(1, "fabric", 1, PieceKind.ITEM),
+            6 to Piece(2, "fabric", 1, PieceKind.ITEM),
+            2 to Piece(3, "wood", 1, PieceKind.ITEM),
+            3 to Piece(4, "wood", 1, PieceKind.ITEM),
+        ).board
+        assertEquals(MergePairHint(2, 3), MergeHints.find(content, p5, emptySet(), null))
+    }
+
+    @Test fun t5_awayMessage() {
+        assertNull(awayMessage(0, 600_000L, false))
+        assertNull(awayMessage(4, 480_000L, false))
+        assertEquals("你离开了 10 分钟，体力恢复了 5 点", awayMessage(5, 600_000L, false))
+        assertEquals("你离开了 2 小时 5 分钟，体力恢复了 62 点", awayMessage(62, (2 * 60 + 5) * 60_000L, false))
+        assertEquals("你离开了 3 小时 0 分钟，体力已回满", awayMessage(90, 3 * 3_600_000L, true))
+    }
 }

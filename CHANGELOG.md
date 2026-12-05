@@ -2,6 +2,21 @@
 
 本文件记录可演示版本的变化。Git 提交记录用于追溯代码，版本标签用于定位源码，Release 附件用于保留 APK。尚未发布的改动不冒充已发布版本。
 
+### 2026-12-04 动效手感与性能专项（M0–M7，0.3.2 / versionCode 5 未改版本号）
+
+- **测量基线（M0 / M7）**：新增 `benchmark` 构建类型（开启 R8/资源压缩 + `profileable`）与 `tools/measure-frames.sh`。`ListView_API_36` 模拟器同序列复测：`benchmark` 冷启动中位数 `277ms → 243ms`（`debug` 为 `1145ms`），Janky frames `8.97% → 8.39%`，P99 `32ms → 29ms`。
+- **速度冲量与连续打断（M1）**：`Motion.kt` 新增 `impulseFor` 与 `JellyScale.kick`，将 `Move` / `Spawn` 落地、`triggerTapRelease` 与邻格挤压改为冲量驱动；`BoardMotionState.launchPrimary` 取消旧动画前先读取各 `Animatable` 速度与 `flightVx/Vy`，再由 `settleToRest` 连续接管，消除打断跳变。
+- **惯性落位与重力抛物线（M2 / M3）**：`MergeBoard` 改用 `VelocityTracker` 透传松手速度（限幅 `±10 格/秒`）至 `Move` 与非法放下弹回，落地形变按速度缩放；`Spawn` 飞行改为线性 X + 重力抛物线 Y 并记录瞬时速度，落地按距离挤压并带 `0.25×` 速度砸入回正。
+- **残影挤压与重组优化（M6 / M4 / M5）**：新增 `mergeGhostScale` 实现合成目标格 `0–0.6–1.0` 预备挤压；`DragPreviewOverlay` 改用 `derivedStateOf`、`offset {}` 与 `snapshotFlow` + `dragDeform` 连续驱动倾斜与面积守恒拉伸（停手 `60ms` 归零）；`setPressed` / `setHoverTarget` 与格子 `drawBehind` 消除按压及跨格悬停引发的全盘重组。
+- **验收后修正**：① 打断后 `kick` 显式叠加取消前记下的果冻速度（`handoffJellyVx/Vy`），此前取消会把 `Animatable.velocity` 清零导致速度断开，`m1_interruptedJellyStaysContinuous` 增加速度交接断言；② 悬停合成目标的 `hoverScale` 改为 `1.1 / 1.04`，与合成提示相乘恢复为 06 规定的 `1.1`（此前为 `1.144`）。
+- **文档与测试**：同步更新 `docs/06` §6.9、`docs/07` §7.3.5、`docs/17` 与任务单附录 A；`JellyMotionTest` 新增 `m1_interruptedJellyStaysContinuous`、`m2_releaseVelocityCarriesIntoLanding`、`m3_spawnFallsWithGravity`、`m6_mergeGhostSquashesBeforePop`、`m4_dragDeformFollowsVelocity` 均通过。
+
+### 2026-12-02 体验补强（合成引导 + 收集回看 + 小修，0.3.2 / versionCode 5 未改版本号）
+
+- **合成引导与反馈（P1）**：新增 `MergeHints` 闲置优先配对提示（3s 闲置后呼吸描边 + `±4°` 轻摆，触摸/拖动暂停，无配对时回退工具台提示）；底部信息栏选中物品显示两行（「两个合成 → 下一级」或最高级提示），ⓘ 弹窗展示整条合成链，ⓘ 图标改为 `DarkWood` 底 + 48dp 点击区；最高级物品右下角新增皇冠角标（棋盘/拖动浮层 13dp、仓库 14dp、链行与图鉴 12dp），与订单角标自动错开到左下角，再合成提示「当前物品已经是最高级，无法再合成」；交付失败在订单卡内底部显示全部缺料标签（2400ms 后淡出，`Polite` 无障碍播报），不再弹中央提示条。
+- **猫表情与细节小修（P1）**：`DialogueLine`、`gen_dialogue.py` 与 `dialogue.json` 接入 `mood`（`happy` / `turned`，40/184 句猫台词，文本零改动），`DialogueOverlay` 分页透传表情且同猫换表情不触发换人弹跳，订单凑齐切 `happy` 头像；图鉴未遇见猫改为去色 + 40% 透明剪影 +「？？？」，信件显示第 6/12/21 天修好解锁，体力点击改为奶油底 `GamePanel` 浮层并显示回满预估，热恢复 ≥ 5 点时提示离开恢复点数。
+- **收集与回看（P2）**：`GameState` 新增 `discovered` 字段（`version` 保持 1）与幂等 `withDiscoveryBackfill` 兼容旧存档；首次合出 ≥2 级物品顶部弹出发现横幅（1600ms）；图鉴页升级为「猫咪 / 物品 / 房间」三分页，支持物品剪影与详情、8 间房修缮前后网格与全屏 `Crossfade` 对比查看器；出售物品后 4 秒内可在信息栏一键撤销（`UndoSell`）。
+
 ### 2026-12-02 接入正式音频（0.3.2 之后，版本号待定 / 未发布）
 
 - 本条在 0.3.2 基线 `58d0d7c` 之后提交，不属于 0.3.2 验证范围；应用版本暂保持 `0.3.2 / versionCode 5`。

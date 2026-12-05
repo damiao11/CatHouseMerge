@@ -65,6 +65,7 @@ class GameEngine(val content: GameContent) {
             GameAction.Build -> build(current)
             GameAction.NextDay -> nextDay(current, now)
             is GameAction.Sell -> sell(current, action.index)
+            is GameAction.UndoSell -> undoSell(current, action.index, action.chain, action.level, action.price)
             GameAction.ExpandWarehouse -> expandWarehouse(current)
             is GameAction.BuyGenerator -> buyGenerator(current, action.chain)
             is GameAction.SeenDialogue -> seeDialogue(current, action.sceneId)
@@ -108,14 +109,18 @@ class GameEngine(val content: GameContent) {
             }
             remaining -= weight.probability
         }
-        if ("${generator.chain}_$level" !in content.itemById) return GameResult(state, "物品配置缺失")
+        val itemId = "${generator.chain}_$level"
+        if (itemId !in content.itemById) return GameResult(state, "物品配置缺失")
+        val isNew = level >= 2 && itemId !in state.discovered
         return GameResult(
             state.copy(
                 board = state.board.withPieceAt(empty, Piece(state.nextUid, generator.chain, level, PieceKind.ITEM)),
                 energy = state.energy - 1,
                 nextUid = state.nextUid + 1,
+                discovered = state.discovered + itemId,
             ),
             effect = GameEffect.SPAWN,
+            discovered = if (isNew) itemId else null,
         )
     }
 
@@ -138,13 +143,20 @@ class GameEngine(val content: GameContent) {
         }
         val nextLevel = source.level + 1
         if (source.kind == PieceKind.ITEM && "${source.chain}_$nextLevel" !in content.itemById) {
-            return GameResult(state, "已经是这条合成链的最高级")
+            return GameResult(state, "当前物品已经是最高级，无法再合成")
         }
         board[from] = null
         board[to] = Piece(state.nextUid, source.chain, nextLevel, source.kind)
+        val nextItemId = if (source.kind == PieceKind.ITEM) "${source.chain}_$nextLevel" else null
+        val isNew = nextItemId != null && nextLevel >= 2 && nextItemId !in state.discovered
         return GameResult(
-            state.copy(board = board, nextUid = state.nextUid + 1),
+            state.copy(
+                board = board,
+                nextUid = state.nextUid + 1,
+                discovered = if (nextItemId != null) state.discovered + nextItemId else state.discovered,
+            ),
             effect = GameEffect.MERGE,
+            discovered = if (isNew) nextItemId else null,
         )
     }
 
@@ -174,11 +186,12 @@ class GameEngine(val content: GameContent) {
         val order = content.orderById[orderId] ?: return GameResult(state)
         if (order.day != state.day || order.id in state.delivered) return GameResult(state)
         val progress = orderProgress(state, order)
-        val missingIndex = order.req.indices.firstOrNull { progress[it] < order.req[it].count }
-        if (missingIndex != null) {
-            val requirement = order.req[missingIndex]
-            val name = content.itemById[requirement.itemId]?.name ?: requirement.itemId
-            return GameResult(state, "还差 ${requirement.count - progress[missingIndex]} 个$name")
+        val missing = order.req.mapIndexedNotNull { index, requirement ->
+            val need = requirement.count - progress[index]
+            if (need > 0) "$need 个${content.itemById[requirement.itemId]?.name ?: requirement.itemId}" else null
+        }
+        if (missing.isNotEmpty()) {
+            return GameResult(state, "还差 ${missing.joinToString("、")}")
         }
         val board = state.board.toMutableList()
         for (requirement in order.req) {
@@ -227,11 +240,15 @@ class GameEngine(val content: GameContent) {
         val definition = content.day(day)
         val energy = if (grantEnergy) min(MAX_ENERGY, state.energy + 20) else state.energy
         val intro = definition.dialogue["intro"]?.let(content.dialogue.scenes::get)
+        val unlockedLevelOnes = content.chains.filter { it.unlockDay <= day }.mapNotNull { chain ->
+            "${chain.id}_1".takeIf { it in content.itemById }
+        }
         var next = state.copy(
             day = day,
             energy = energy,
             energyAt = if (energy == MAX_ENERGY) now else state.energyAt,
             unlockedCats = state.unlockedCats + speakers(intro),
+            discovered = state.discovered + unlockedLevelOnes,
         )
         val chain = content.chains.firstOrNull { it.generator == definition.newGenerator }
         if (chain != null) next = grantGenerators(next, chain.id, 2)
@@ -252,6 +269,24 @@ class GameEngine(val content: GameContent) {
         return GameResult(
             state.copy(board = state.board.withPieceAt(index, null), coins = state.coinsAfterReward(price)),
             "卖出${definition.name}，获得 $price 金币",
+        )
+    }
+
+    private fun undoSell(state: GameState, index: Int, chain: String, level: Int, price: Int): GameResult {
+        val itemId = "${chain}_$level"
+        if (itemId !in content.itemById) return GameResult(state)
+        if (state.coins < price) return GameResult(state, "金币不足，无法撤销")
+        val target = if (index in state.board.indices && state.board[index] == null) index
+        else state.board.indexOfFirst { it == null }
+        if (target == -1) return GameResult(state, "棋盘满了，先腾个位置")
+        val restored = Piece(state.nextUid, chain, level, PieceKind.ITEM)
+        return GameResult(
+            state.copy(
+                board = state.board.withPieceAt(target, restored),
+                coins = state.coins - price,
+                nextUid = state.nextUid + 1,
+                discovered = state.discovered + itemId,
+            ),
         )
     }
 
@@ -338,7 +373,33 @@ class GameEngine(val content: GameContent) {
         missing.forEachIndexed { index, requirement ->
             board[empty[index]] = Piece(state.nextUid + index, requirement.chain, requirement.level, PieceKind.ITEM)
         }
-        return GameResult(state.copy(board = board, nextUid = state.nextUid + missing.size), "订单物品已补齐")
+        val addedIds = missing.map { it.itemId }
+        return GameResult(
+            state.copy(board = board, nextUid = state.nextUid + missing.size, discovered = state.discovered + addedIds),
+            "订单物品已补齐",
+        )
+    }
+
+    fun withDiscoveryBackfill(state: GameState): GameState {
+        val merged = state.discovered.toMutableSet()
+        fun addChainUpTo(chain: String, maxLevel: Int) {
+            for (lvl in 1..maxLevel) {
+                val id = "${chain}_$lvl"
+                if (id in content.itemById) merged.add(id)
+            }
+        }
+        (state.board.filterNotNull() + state.warehouse + state.bubble)
+            .filter { it.kind == PieceKind.ITEM }
+            .forEach { addChainUpTo(it.chain, it.level) }
+        state.delivered.forEach { orderId ->
+            content.orderById[orderId]?.req?.forEach { req ->
+                addChainUpTo(req.chain, req.level)
+            }
+        }
+        content.chains.filter { it.unlockDay <= state.day }.forEach { chain ->
+            addChainUpTo(chain.id, 1)
+        }
+        return if (merged == state.discovered) state else state.copy(discovered = merged)
     }
 
     private fun List<Piece?>.withPieceAt(index: Int, piece: Piece?): List<Piece?> =
@@ -350,4 +411,14 @@ class GameEngine(val content: GameContent) {
     companion object {
         val WAREHOUSE_PRICES = listOf(450, 630, 885, 1235, 1730, 2420)
     }
+}
+
+fun awayMessage(recovered: Int, awayMillis: Long, full: Boolean): String? {
+    if (recovered < 5) return null
+    val totalMinutes = (awayMillis / 60_000L).coerceAtLeast(1L)
+    val hours = totalMinutes / 60L
+    val minutes = totalMinutes % 60L
+    val duration = if (hours > 0) "$hours 小时 $minutes 分钟" else "$minutes 分钟"
+    val tail = if (full) "体力已回满" else "体力恢复了 $recovered 点"
+    return "你离开了 $duration，$tail"
 }
