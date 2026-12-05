@@ -2,6 +2,15 @@
 
 本文件记录可演示版本的变化。Git 提交记录用于追溯代码，版本标签用于定位源码，Release 附件用于保留 APK。尚未发布的改动不冒充已发布版本。
 
+### 2026-12-04 动效手感与性能专项（M0–M7，0.3.2 / versionCode 5 未改版本号）
+
+- **测量基线（M0 / M7）**：新增 `benchmark` 构建类型（开启 R8/资源压缩 + `profileable`）与 `tools/measure-frames.sh`。`ListView_API_36` 模拟器同序列复测：`benchmark` 冷启动中位数 `277ms → 243ms`（`debug` 为 `1145ms`），Janky frames `8.97% → 8.39%`，P99 `32ms → 29ms`。
+- **速度冲量与连续打断（M1）**：`Motion.kt` 新增 `impulseFor` 与 `JellyScale.kick`，将 `Move` / `Spawn` 落地、`triggerTapRelease` 与邻格挤压改为冲量驱动；`BoardMotionState.launchPrimary` 取消旧动画前先读取各 `Animatable` 速度与 `flightVx/Vy`，再由 `settleToRest` 连续接管，消除打断跳变。
+- **惯性落位与重力抛物线（M2 / M3）**：`MergeBoard` 改用 `VelocityTracker` 透传松手速度（限幅 `±10 格/秒`）至 `Move` 与非法放下弹回，落地形变按速度缩放；`Spawn` 飞行改为线性 X + 重力抛物线 Y 并记录瞬时速度，落地按距离挤压并带 `0.25×` 速度砸入回正。
+- **残影挤压与重组优化（M6 / M4 / M5）**：新增 `mergeGhostScale` 实现合成目标格 `0–0.6–1.0` 预备挤压；`DragPreviewOverlay` 改用 `derivedStateOf`、`offset {}` 与 `snapshotFlow` + `dragDeform` 连续驱动倾斜与面积守恒拉伸（停手 `60ms` 归零）；`setPressed` / `setHoverTarget` 与格子 `drawBehind` 消除按压及跨格悬停引发的全盘重组。
+- **验收后修正**：① 打断后 `kick` 显式叠加取消前记下的果冻速度（`handoffJellyVx/Vy`），此前取消会把 `Animatable.velocity` 清零导致速度断开，`m1_interruptedJellyStaysContinuous` 增加速度交接断言；② 悬停合成目标的 `hoverScale` 改为 `1.1 / 1.04`，与合成提示相乘恢复为 06 规定的 `1.1`（此前为 `1.144`）。
+- **文档与测试**：同步更新 `docs/06` §6.9、`docs/07` §7.3.5、`docs/17` 与任务单附录 A；`JellyMotionTest` 新增 `m1_interruptedJellyStaysContinuous`、`m2_releaseVelocityCarriesIntoLanding`、`m3_spawnFallsWithGravity`、`m6_mergeGhostSquashesBeforePop`、`m4_dragDeformFollowsVelocity` 均通过。
+
 ### 2026-12-02 体验补强（合成引导 + 收集回看 + 小修，0.3.2 / versionCode 5 未改版本号）
 
 - **合成引导与反馈（P1）**：新增 `MergeHints` 闲置优先配对提示（3s 闲置后呼吸描边 + `±4°` 轻摆，触摸/拖动暂停，无配对时回退工具台提示）；底部信息栏选中物品显示两行（「两个合成 → 下一级」或最高级提示），ⓘ 弹窗展示整条合成链，ⓘ 图标改为 `DarkWood` 底 + 48dp 点击区；最高级物品右下角新增皇冠角标（棋盘/拖动浮层 13dp、仓库 14dp、链行与图鉴 12dp），与订单角标自动错开到左下角，再合成提示「当前物品已经是最高级，无法再合成」；交付失败在订单卡内底部显示全部缺料标签（2400ms 后淡出，`Polite` 无障碍播报），不再弹中央提示条。

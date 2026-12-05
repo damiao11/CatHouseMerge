@@ -35,8 +35,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -51,6 +54,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -321,7 +326,7 @@ internal fun BoardScreen(
                         boardMotion.triggerTapRelease(tapped.uid, isGenerator = false, motionScope, motionEnabled)
                     }
                 },
-                onDrop = { from, to, rootPosition ->
+                onDrop = { from, to, rootPosition, releaseVelocity ->
                     sellUndo = null
                     hoveringWarehouse = false
                     val inWarehouse = warehouseRect.contains(rootPosition) ||
@@ -332,23 +337,23 @@ internal fun BoardScreen(
                         if (dragged != null && state.day >= 4 && state.warehouse.size < state.warehouseCapacity) {
                             boardMotion.recordLeaveTarget(dragged.uid, toCoins = false)
                         } else if (dragged != null) {
-                            boardMotion.triggerInvalidDrop(dragged.uid, from, rootPosition - boardRect.topLeft, cellPx, motionScope, motionEnabled)
+                            boardMotion.triggerInvalidDrop(dragged.uid, from, rootPosition - boardRect.topLeft, cellPx, motionScope, motionEnabled, releaseVelocity)
                         }
                         onAction(GameAction.Store(from))
                         selected = if (state.day >= 4 && state.warehouse.size < state.warehouseCapacity) null else from
                     } else if (to != null && from != to) {
                         if (dragged != null) {
                             if (engine.canMove(state, from, to)) {
-                                boardMotion.recordLanding(dragged.uid, rootPosition - boardRect.topLeft, from, to)
+                                boardMotion.recordLanding(dragged.uid, rootPosition - boardRect.topLeft, from, to, releaseVelocity)
                             } else {
-                                boardMotion.triggerInvalidDrop(dragged.uid, from, rootPosition - boardRect.topLeft, cellPx, motionScope, motionEnabled)
+                                boardMotion.triggerInvalidDrop(dragged.uid, from, rootPosition - boardRect.topLeft, cellPx, motionScope, motionEnabled, releaseVelocity)
                             }
                         }
                         onAction(GameAction.Move(from, to))
                         // Keep the frame on the source when the engine is going to reject the drop.
                         selected = if (engine.canMove(state, from, to)) to else from
                     } else if (dragged != null) {
-                        boardMotion.triggerInvalidDrop(dragged.uid, from, rootPosition - boardRect.topLeft, cellPx, motionScope, motionEnabled)
+                        boardMotion.triggerInvalidDrop(dragged.uid, from, rootPosition - boardRect.topLeft, cellPx, motionScope, motionEnabled, releaseVelocity)
                     }
                 },
             )
@@ -822,7 +827,7 @@ private fun MergeBoard(
     onAccessibleStore: (Int) -> Unit,
     onDragPreview: (DragPreview?) -> Unit,
     onTap: (Int) -> Unit,
-    onDrop: (Int, Int?, Offset) -> Unit,
+    onDrop: (Int, Int?, Offset, Velocity) -> Unit,
 ) {
     val motionEnabled = !reducedMotion
     val density = LocalDensity.current
@@ -845,13 +850,19 @@ private fun MergeBoard(
 
     LaunchedEffect(rawHoverCell, dragFrom, motionEnabled) {
         val target = rawHoverCell
-        if (target == null || dragFrom == null) {
+        val from = dragFrom
+        if (target == null || from == null) {
             motion.settledHoverCell = null
-        } else if (!motionEnabled) {
-            motion.settledHoverCell = target
+            motion.setHoverTarget(null, scope, motionEnabled)
         } else {
-            delay(120)
+            if (motionEnabled) delay(120)
             motion.settledHoverCell = target
+            val dragged = currentBoard.getOrNull(from)
+            val hovered = currentBoard.getOrNull(target)
+            val canMergeHover = dragged != null && hovered != null && target != from &&
+                hovered.kind == dragged.kind && hovered.chain == dragged.chain && hovered.level == dragged.level &&
+                dragged.level < (if (dragged.kind == PieceKind.GENERATOR) generatorCap else content.chainById[dragged.chain]?.itemIds?.size ?: dragged.level)
+            motion.setHoverTarget(if (canMergeHover) hovered!!.uid else null, scope, motionEnabled)
         }
     }
 
@@ -965,27 +976,37 @@ private fun MergeBoard(
                             if (position.x < 0 || position.y < 0 || position.x >= cellPx * BOARD_COLS || position.y >= cellPx * BOARD_ROWS) return null
                             return (position.y / cellPx).toInt() * BOARD_COLS + (position.x / cellPx).toInt()
                         }
+                        val velocityTracker = VelocityTracker()
                         awaitEachGesture {
                             val down = awaitFirstDown()
                             val from = hit(down.position) ?: return@awaitEachGesture
                             val start = down.position
                             var dragging = false
-                            var lastX = start.x
-                            var lastTimeMs = down.uptimeMillis
-                            var vx = 0f
-                            if (currentBoard.getOrNull(from) != null) {
+                            var lastDragRootPos = Offset.Zero
+                            velocityTracker.resetTracking()
+                            velocityTracker.addPosition(down.uptimeMillis, down.position)
+                            currentBoard.getOrNull(from)?.let {
                                 motion.pressedCell = from
+                                motion.setPressed(it.uid, density, scope, latestMotionEnabled)
                             }
                             try {
                                 while (true) {
-                                    val event = awaitPointerEvent()
+                                    val event = if (dragging) {
+                                        withTimeoutOrNull(60) { awaitPointerEvent() }
+                                    } else {
+                                        awaitPointerEvent()
+                                    }
+                                    if (event == null) {
+                                        if (dragging) {
+                                            currentBoard.getOrNull(from)?.let {
+                                                currentPreview(DragPreview(it, lastDragRootPos, cell, 0f, 0f, isMaxLevel(it, content)))
+                                            }
+                                        }
+                                        continue
+                                    }
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                     if (change.isConsumed) break
-                                    val dt = (change.uptimeMillis - lastTimeMs).coerceAtLeast(8L)
-                                    val instVx = (change.position.x - lastX) / (dt / 1000f)
-                                    vx = if (dt > 60L) 0f else vx * 0.5f + instVx * 0.5f
-                                    lastX = change.position.x
-                                    lastTimeMs = change.uptimeMillis
+                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
                                     if (!dragging && currentBoard.getOrNull(from) != null && (change.position - start).getDistance() >= 8.dp.toPx()) {
                                         dragging = true
                                         dragFrom = from
@@ -996,22 +1017,26 @@ private fun MergeBoard(
                                     if (dragging) {
                                         change.consume()
                                         val rootPos = origin + change.position
+                                        lastDragRootPos = rootPos
                                         val toCell = hit(change.position)
                                         rawHoverCell = toCell
                                         val overWh = latestWarehouseRect.width > 0f &&
                                             (latestWarehouseRect.contains(rootPos) || (toCell == null && latestExpandedWarehouseRect.contains(rootPos)))
                                         latestHoverWarehouse(overWh)
-                                        currentBoard.getOrNull(from)?.let { currentPreview(DragPreview(it, rootPos, cell, vx, isMaxLevel(it, content))) }
+                                        val vel = velocityTracker.calculateVelocity()
+                                        currentBoard.getOrNull(from)?.let {
+                                            currentPreview(DragPreview(it, rootPos, cell, vel.x, vel.y, isMaxLevel(it, content)))
+                                        }
                                     }
                                     if (!change.pressed) {
                                         motion.pressedCell = null
+                                        motion.setPressed(null, density, scope, latestMotionEnabled)
                                         rawHoverCell = null
                                         latestHoverWarehouse(false)
-                                        if (dragging) currentDrop(from, hit(change.position), origin + change.position)
-                                        else {
-                                            if (latestMotionEnabled) {
-                                                // Tapping is also immediately dispatched inside currentTap
-                                            }
+                                        if (dragging) {
+                                            val releaseVel = if (latestMotionEnabled) velocityTracker.calculateVelocity() else Velocity.Zero
+                                            currentDrop(from, hit(change.position), origin + change.position, releaseVel)
+                                        } else {
                                             currentTap(from)
                                         }
                                         break
@@ -1021,6 +1046,7 @@ private fun MergeBoard(
                                 dragFrom = null
                                 rawHoverCell = null
                                 motion.pressedCell = null
+                                motion.setPressed(null, density, scope, latestMotionEnabled)
                                 latestHoverWarehouse(false)
                                 currentPreview(null)
                             }
@@ -1036,41 +1062,52 @@ private fun MergeBoard(
                 board.forEachIndexed { index, piece ->
                     val same = canMerge && piece != null && piece.kind == dragPiece.kind && piece.chain == dragPiece.chain && piece.level == dragPiece.level && index != dragFrom
                     val demand = piece?.takeIf { it.kind == PieceKind.ITEM }?.let { demands[it.itemId] }
-                    val isHoveredRaw = dragFrom != null && rawHoverCell == index && index != dragFrom
-                    val isHoveredSettled = dragFrom != null && motion.settledHoverCell == index && index != dragFrom
-                    val isInvalidHover = isHoveredRaw && piece != null && !same
-                    val isMergeHover = isHoveredSettled && same
-                    val isEmptyHover = isHoveredRaw && piece == null
-
                     val greenAlpha by animateFloatAsState(
                         targetValue = if (same) 1f else 0f,
                         animationSpec = if (motionEnabled) Motion.glide(Motion.QUICK) else tween(0),
                         label = "mergeGreen",
                     )
-                    val bgColor = when {
-                        index == selected -> Color(0xFFFFF0BD)
-                        isInvalidHover -> ErrorInk.copy(alpha = 0.30f)
-                        isMergeHover -> SelectionYellow.copy(alpha = 0.25f)
-                        piece?.kind == PieceKind.GENERATOR -> Color(0xFFF3EED2)
-                        else -> BoardCell
-                    }
-                    val borderWidth = when {
-                        index == selected -> 2.dp
-                        isMergeHover || isEmptyHover -> 3.dp
-                        greenAlpha > 0.01f -> 2.dp
-                        else -> 0.dp
-                    }
-                    val borderColor = when {
-                        index == selected || isMergeHover || isEmptyHover -> SelectionYellow
-                        greenAlpha > 0.01f -> Leaf.copy(alpha = greenAlpha)
-                        else -> BoardCell
-                    }
 
                     val isMergeHintCell = mergeHintKey?.let { (pair, _) -> index == pair.first || index == pair.second } == true
                     Box(
                         Modifier.offset(x = cell * (index % BOARD_COLS), y = cell * (index / BOARD_COLS)).size(cell).padding(1.dp)
-                            .clip(RoundedCornerShape(10.dp)).background(bgColor)
-                            .border(borderWidth, borderColor, RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(10.dp))
+                            .drawBehind {
+                                val isHoveredRaw = dragFrom != null && rawHoverCell == index && index != dragFrom
+                                val isHoveredSettled = dragFrom != null && motion.settledHoverCell == index && index != dragFrom
+                                val isInvalidHover = isHoveredRaw && piece != null && !same
+                                val isMergeHover = isHoveredSettled && same
+                                val isEmptyHover = isHoveredRaw && piece == null
+                                val bgColor = when {
+                                    index == selected -> Color(0xFFFFF0BD)
+                                    isInvalidHover -> ErrorInk.copy(alpha = 0.30f)
+                                    isMergeHover -> SelectionYellow.copy(alpha = 0.25f)
+                                    piece?.kind == PieceKind.GENERATOR -> Color(0xFFF3EED2)
+                                    else -> BoardCell
+                                }
+                                val corner = CornerRadius(10.dp.toPx(), 10.dp.toPx())
+                                drawRoundRect(color = bgColor, cornerRadius = corner)
+                                val borderWidthDp = when {
+                                    index == selected -> 2.dp
+                                    isMergeHover || isEmptyHover -> 3.dp
+                                    greenAlpha > 0.01f -> 2.dp
+                                    else -> 0.dp
+                                }
+                                if (borderWidthDp > 0.dp) {
+                                    val bw = borderWidthDp.toPx()
+                                    val borderColor = when {
+                                        index == selected || isMergeHover || isEmptyHover -> SelectionYellow
+                                        else -> Leaf.copy(alpha = greenAlpha)
+                                    }
+                                    drawRoundRect(
+                                        color = borderColor,
+                                        topLeft = Offset(bw / 2f, bw / 2f),
+                                        size = Size(size.width - bw, size.height - bw),
+                                        cornerRadius = corner,
+                                        style = Stroke(width = bw),
+                                    )
+                                }
+                            }
                             .testTag("cell_$index")
                             .semantics {
                                 contentDescription = piece?.let { "${pieceName(it, content)} ${it.level}级 第${index + 1}格" } ?: "空格 ${index + 1}"
@@ -1119,9 +1156,10 @@ private fun MergeBoard(
                                 .padding(if (ghost.isItem) 2.dp else 0.dp)
                                 .graphicsLayer {
                                     val t = ((motion.fxFrameTimeMs - ghost.startTimeMs).toFloat() / MERGE_DELAY_MS).coerceIn(0f, 1f)
-                                    val s = 1f - 0.15f * Motion.glideEase(t)
-                                    scaleX = s
-                                    scaleY = s
+                                    val (sx, sy) = mergeGhostScale(t, ghost.isTarget)
+                                    scaleX = sx
+                                    scaleY = sy
+                                    transformOrigin = TransformOrigin(0.5f, 0.9f)
                                 }
                                 .clearAndSetSemantics { },
                         )
@@ -1163,34 +1201,15 @@ private fun MergeBoard(
                             val ps = motion.stateFor(piece.uid)
                             val same = canMerge && piece.kind == dragPiece.kind && piece.chain == dragPiece.chain && piece.level == dragPiece.level && index != dragFrom
                             val demand = piece.takeIf { it.kind == PieceKind.ITEM }?.let { demands[it.itemId] }
-                            val isPressed = motion.pressedCell == index
                             val isDraggedSource = dragFrom == index
-                            val isHoveredTarget = same && motion.settledHoverCell == index
 
-                            LaunchedEffect(isPressed, motionEnabled) {
-                                if (!motionEnabled) {
-                                    ps.pressScale.snapTo(1f)
-                                    ps.pressLiftY.snapTo(0f)
-                                } else if (isPressed) {
-                                    launch { ps.pressScale.animateTo(1.12f, Motion.settle(Motion.QUICK)) }
-                                    launch { ps.pressLiftY.animateTo(with(density) { (-2).dp.toPx() }, Motion.settle(Motion.QUICK)) }
-                                } else {
-                                    launch { ps.pressScale.animateTo(1f, Motion.settle(Motion.QUICK)) }
-                                    launch { ps.pressLiftY.animateTo(0f, Motion.settle(Motion.QUICK)) }
-                                }
-                            }
                             LaunchedEffect(isDraggedSource, motionEnabled) {
                                 val target = if (isDraggedSource) 0.2f else 1f
                                 if (motionEnabled) ps.dragOrigAlpha.animateTo(target, Motion.glide(Motion.QUICK))
                                 else ps.dragOrigAlpha.snapTo(target)
                             }
-                            LaunchedEffect(isHoveredTarget, motionEnabled) {
-                                val target = if (isHoveredTarget && motionEnabled) 1.1f else 1f
-                                if (motionEnabled) ps.hoverScale.animateTo(target, Motion.jellyX(Motion.NORMAL))
-                                else ps.hoverScale.snapTo(target)
-                            }
                             val mergeCueScale by animateFloatAsState(
-                                targetValue = if (same && !isHoveredTarget && motionEnabled) 1.04f else 1f,
+                                targetValue = if (same && motionEnabled) MERGE_CUE_SCALE else 1f,
                                 animationSpec = if (motionEnabled) Motion.glide(Motion.QUICK) else tween(0),
                                 label = "mergeCueScale",
                             )
@@ -1290,7 +1309,14 @@ private sealed interface BoardHint {
     data class MergePair(val pair: MergePairHint, val active: Boolean, val alpha: Float, val cycleIndex: Long) : BoardHint
 }
 
-private data class DragPreview(val piece: Piece, val position: Offset, val size: Dp, val velocityX: Float = 0f, val maxLevel: Boolean = false)
+private data class DragPreview(
+    val piece: Piece,
+    val position: Offset,
+    val size: Dp,
+    val velocityX: Float = 0f,
+    val velocityY: Float = 0f,
+    val maxLevel: Boolean = false,
+)
 
 /**
  * Day-one guidance is derived from the current state, so nothing new is persisted. The order of the
@@ -1405,42 +1431,76 @@ private fun TutorialOverlay(guide: TutorialGuide, boardRect: Rect, bubbleRect: R
     }
 }
 
+internal fun dragDeform(vxDp: Float, vyDp: Float): Triple<Float, Float, Float> {
+    val tilt = (vxDp * 0.02f).coerceIn(-10f, 10f)
+    val speed = kotlin.math.hypot(vxDp, vyDp)
+    val e = (speed / 3000f).coerceIn(0f, 1f) * 0.12f
+    val (sx, sy) = if (kotlin.math.abs(vxDp) >= kotlin.math.abs(vyDp)) {
+        (1f + e) to (1f / (1f + e))
+    } else {
+        (1f / (1f + e)) to (1f + e)
+    }
+    return Triple(tilt, sx, sy)
+}
+
+private data class DragPreviewMeta(
+    val uid: Long,
+    val asset: String,
+    val size: Dp,
+    val maxLevel: Boolean,
+)
+
 @Composable
 private fun DragPreviewOverlay(preview: State<DragPreview?>, screenOrigin: Offset) {
-    val drag = preview.value ?: return
+    val meta by remember(preview) {
+        derivedStateOf {
+            preview.value?.let { DragPreviewMeta(it.piece.uid, it.piece.asset, it.size, it.maxLevel) }
+        }
+    }
+    val dragMeta = meta ?: return
     val motionEnabled = LocalMotionEnabled.current
     val density = LocalDensity.current
-    val halfSize = with(density) { drag.size.toPx() / 2 }
-    val scale = remember(drag.piece.uid) { Animatable(if (motionEnabled) 1f else 1.15f) }
-    val tilt = remember(drag.piece.uid) { Animatable(0f) }
-    LaunchedEffect(drag.piece.uid, motionEnabled) {
+    val halfSize = with(density) { dragMeta.size.toPx() / 2 }
+    val scale = remember(dragMeta.uid) { Animatable(if (motionEnabled) 1f else 1.15f) }
+    val tilt = remember(dragMeta.uid) { Animatable(0f) }
+    val stretchX = remember(dragMeta.uid) { Animatable(1f) }
+    val stretchY = remember(dragMeta.uid) { Animatable(1f) }
+    LaunchedEffect(dragMeta.uid, motionEnabled) {
         if (motionEnabled) scale.animateTo(1.15f, Motion.jellyX(Motion.PANEL))
         else scale.snapTo(1.15f)
     }
-    LaunchedEffect(drag.velocityX, motionEnabled) {
+    LaunchedEffect(dragMeta.uid, motionEnabled) {
         if (!motionEnabled) {
             tilt.snapTo(0f)
-        } else {
-            val vxDp = with(density) { drag.velocityX.toDp().value }
-            val targetTilt = (vxDp * 0.02f).coerceIn(-10f, 10f)
-            tilt.animateTo(targetTilt, Motion.settle(Motion.NORMAL))
-            if (targetTilt != 0f) {
-                delay(60)
-                tilt.animateTo(0f, Motion.settle(Motion.NORMAL))
-            }
+            stretchX.snapTo(1f)
+            stretchY.snapTo(1f)
+            return@LaunchedEffect
         }
+        snapshotFlow { preview.value?.let { it.velocityX to it.velocityY } }
+            .collect { vel ->
+                if (vel == null) return@collect
+                val vxDp = with(density) { vel.first.toDp().value }
+                val vyDp = with(density) { vel.second.toDp().value }
+                val (targetTilt, targetSx, targetSy) = dragDeform(vxDp, vyDp)
+                launch { tilt.animateTo(targetTilt, Motion.settle(Motion.NORMAL)) }
+                launch { stretchX.animateTo(targetSx, Motion.jellyX(Motion.PANEL)) }
+                launch { stretchY.animateTo(targetSy, Motion.jellyY(Motion.PANEL)) }
+            }
     }
     Box(
-        Modifier.offset { IntOffset((drag.position.x - screenOrigin.x - halfSize).roundToInt(), (drag.position.y - screenOrigin.y - halfSize).roundToInt()) }
-            .size(drag.size)
+        Modifier.offset {
+            val pos = preview.value?.position ?: return@offset IntOffset.Zero
+            IntOffset((pos.x - screenOrigin.x - halfSize).roundToInt(), (pos.y - screenOrigin.y - halfSize).roundToInt())
+        }
+            .size(dragMeta.size)
             .graphicsLayer {
-                scaleX = scale.value
-                scaleY = scale.value
+                scaleX = scale.value * stretchX.value
+                scaleY = scale.value * stretchY.value
                 rotationZ = tilt.value
             },
     ) {
-        GameImage(drag.piece.asset, null, Modifier.fillMaxSize())
-        if (drag.maxLevel) {
+        GameImage(dragMeta.asset, null, Modifier.fillMaxSize())
+        if (dragMeta.maxLevel) {
             MaxLevelCrown(Modifier.align(Alignment.BottomEnd).padding(1.dp), 13.dp)
         }
     }

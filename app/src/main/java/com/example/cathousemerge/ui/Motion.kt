@@ -42,6 +42,10 @@ import com.example.cathousemerge.game.GameSettings
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.exp
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 internal object Motion {
     const val QUICK = 90
@@ -83,6 +87,15 @@ internal object Motion {
     fun smoothstep(t: Float): Float {
         val c = t.coerceIn(0f, 1f)
         return c * c * (3f - 2f * c)
+    }
+
+    /** 从平衡位置出发、欠阻尼弹簧，初速度 v 产生的第一个峰值偏移为 v * gain。 */
+    fun impulseFor(peak: Float, dampingRatio: Float, stiffness: Float): Float {
+        val w = sqrt(stiffness)
+        val wd = w * sqrt(1f - dampingRatio * dampingRatio)
+        val tPeak = atan2(wd, dampingRatio * w) / wd
+        val gain = exp(-dampingRatio * w * tPeak) * sin(wd * tPeak) / wd
+        return peak / gain
     }
 }
 
@@ -133,6 +146,29 @@ internal class JellyScale(initial: Float = 1f) {
         y.snapTo(sy)
         launch { x.animateTo(1f, Motion.jellyX(ms)) }
         launch { y.animateTo(1f, Motion.jellyY(ms)) }
+    }
+
+    /**
+     * 在当前值与当前速度上叠加冲量，使峰值形变约为 (peakX, peakY)；不 snap。
+     * Animatable 被取消时速度会清零，所以打断之后要由调用方把取消前记下的速度作为 [baseVx]/[baseVy] 传入。
+     */
+    suspend fun kick(
+        peakX: Float,
+        peakY: Float,
+        ms: Int = Motion.PANEL,
+        motionEnabled: Boolean = true,
+        baseVx: Float = x.velocity,
+        baseVy: Float = y.velocity,
+    ) {
+        if (!motionEnabled) return
+        val specX = Motion.jellyX(ms)
+        val specY = Motion.jellyY(ms)
+        val vx = baseVx + Motion.impulseFor(peakX, specX.dampingRatio, specX.stiffness)
+        val vy = baseVy + Motion.impulseFor(peakY, specY.dampingRatio, specY.stiffness)
+        coroutineScope {
+            launch { x.animateTo(1f, specX, initialVelocity = vx) }
+            launch { y.animateTo(1f, specY, initialVelocity = vy) }
+        }
     }
 
     suspend fun animateToOne(ms: Int = Motion.PANEL) = coroutineScope {
