@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.example.cathousemerge.game.BOARD_COLS
 import com.example.cathousemerge.game.BOARD_ROWS
@@ -27,7 +28,9 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
 internal const val MAX_MERGE_FX_GROUPS = 3
@@ -36,6 +39,16 @@ internal const val MERGE_DELAY_MS = 90L
 internal const val SPAWN_FLIGHT_MS = 300L
 internal const val LEAVE_DURATION_MS = 200L
 internal const val MERGE_FX_TOTAL_MS = 490L
+
+/** Breathing scale on every same-level piece while a mergeable piece is being dragged. */
+internal const val MERGE_CUE_SCALE = 1.04f
+
+/**
+ * Final scale of the hovered merge target (06 §6.8). The target also keeps [MERGE_CUE_SCALE], so its
+ * hoverScale aims at the quotient: hoverScale × cue = 1.1 without reading the hover cell in composition.
+ */
+internal const val HOVER_TARGET_SCALE = 1.1f
+internal const val HOVER_SCALE_OVER_CUE = HOVER_TARGET_SCALE / MERGE_CUE_SCALE
 
 @Stable
 internal class PieceAnimState(
@@ -72,6 +85,17 @@ internal class PieceAnimState(
     /** The one running offset/scale/alpha animation for this piece; a newer one replaces it. */
     var primaryJob: Job? = null
 
+    /** Instantaneous flight velocity (px/s) recorded during Spawn frame-clock loop. */
+    var flightVx: Float = 0f
+    var flightVy: Float = 0f
+
+    /**
+     * Jelly velocity captured by [BoardMotionState.launchPrimary] before it cancelled the previous
+     * animation (cancellation zeroes Animatable.velocity). 0 when nothing was interrupted.
+     */
+    var handoffJellyVx: Float = 0f
+    var handoffJellyVy: Float = 0f
+
     /** Final resting values, used whenever an in-flight animation is superseded or reset. */
     suspend fun snapToRest() {
         offsetX.snapTo(0f)
@@ -92,6 +116,7 @@ internal data class LandingRecord(
     val localCenter: Offset,
     val fromCell: Int,
     val toCell: Int,
+    val velocity: Velocity = Velocity.Zero,
 )
 
 internal data class GeneratorTapRecord(
@@ -140,7 +165,7 @@ internal data class MergeFxGroup(
 )
 
 internal sealed interface BoardDiffEvent {
-    data class Move(val uid: Long, val hasLanding: Boolean) : BoardDiffEvent
+    data class Move(val uid: Long, val hasLanding: Boolean, val velocity: Velocity = Velocity.Zero) : BoardDiffEvent
     data class Merge(
         val newUid: Long,
         val toCell: Int,
@@ -166,6 +191,9 @@ internal class BoardMotionState {
     /** Pieces whose animations must be stopped at their resting values (day change, bulk change, motion off). */
     private val pendingRest = mutableListOf<PieceAnimState>()
 
+    private var activePressedUid: Long? = null
+    private var activeHoverUid: Long? = null
+
     val mergeGhosts = mutableStateListOf<MergeGhost>()
     val leavingPieces = mutableStateListOf<LeavingPiece>()
     val fxGroups = mutableStateListOf<MergeFxGroup>()
@@ -177,8 +205,8 @@ internal class BoardMotionState {
     fun stateFor(uid: Long): PieceAnimState =
         pieceStates.getOrPut(uid) { PieceAnimState(uid) }
 
-    fun recordLanding(uid: Long, localCenter: Offset, fromCell: Int, toCell: Int) {
-        pendingLanding = LandingRecord(uid, localCenter, fromCell, toCell)
+    fun recordLanding(uid: Long, localCenter: Offset, fromCell: Int, toCell: Int, velocity: Velocity = Velocity.Zero) {
+        pendingLanding = LandingRecord(uid, localCenter, fromCell, toCell, velocity)
     }
 
     fun recordGeneratorTap(cellIndex: Int, uid: Long) {
@@ -210,6 +238,8 @@ internal class BoardMotionState {
         pendingLanding = null
         pendingGeneratorTap = null
         pendingLeaveTarget = null
+        activePressedUid = null
+        activeHoverUid = null
     }
 
     /**
@@ -281,7 +311,8 @@ internal class BoardMotionState {
                     ps.syncOffsetX = startCenter.x - destCenter.x
                     ps.syncOffsetY = startCenter.y - destCenter.y
                     ps.hasSyncMove = true
-                    events += BoardDiffEvent.Move(curr.uid, hasLanding)
+                    val vel = if (hasLanding) landing!!.velocity else Velocity.Zero
+                    events += BoardDiffEvent.Move(curr.uid, hasLanding, vel)
                 }
                 continue
             }
@@ -400,20 +431,96 @@ internal class BoardMotionState {
         return events
     }
 
+    private data class SavedVelocities(
+        val offsetX: Float,
+        val offsetY: Float,
+        val jellyX: Float,
+        val jellyY: Float,
+        val alpha: Float,
+        val neighborOffsetX: Float,
+        val neighborOffsetY: Float,
+        val neighborScale: Float,
+        val shakeX: Float,
+    )
+
+    private fun CoroutineScope.settleToRest(ps: PieceAnimState, v: SavedVelocities) {
+        if (abs(ps.offsetX.value) > 0.0005f || abs(v.offsetX) > 0.001f) {
+            launch { ps.offsetX.animateTo(0f, Motion.settle(Motion.PANEL), initialVelocity = v.offsetX) }
+        }
+        if (abs(ps.offsetY.value) > 0.0005f || abs(v.offsetY) > 0.001f) {
+            launch { ps.offsetY.animateTo(0f, Motion.settle(Motion.PANEL), initialVelocity = v.offsetY) }
+        }
+        if (abs(ps.jelly.x.value - 1f) > 0.0005f || abs(v.jellyX) > 0.001f) {
+            launch { ps.jelly.x.animateTo(1f, Motion.jellyX(Motion.NORMAL), initialVelocity = v.jellyX) }
+        }
+        if (abs(ps.jelly.y.value - 1f) > 0.0005f || abs(v.jellyY) > 0.001f) {
+            launch { ps.jelly.y.animateTo(1f, Motion.jellyY(Motion.NORMAL), initialVelocity = v.jellyY) }
+        }
+        if (abs(ps.alpha.value - 1f) > 0.0005f || abs(v.alpha) > 0.001f) {
+            launch { ps.alpha.animateTo(1f, Motion.glide(Motion.QUICK), initialVelocity = v.alpha) }
+        }
+        if (abs(ps.neighborOffsetX.value) > 0.0005f || abs(v.neighborOffsetX) > 0.001f) {
+            launch { ps.neighborOffsetX.animateTo(0f, Motion.jellyX(Motion.NORMAL), initialVelocity = v.neighborOffsetX) }
+        }
+        if (abs(ps.neighborOffsetY.value) > 0.0005f || abs(v.neighborOffsetY) > 0.001f) {
+            launch { ps.neighborOffsetY.animateTo(0f, Motion.jellyY(Motion.NORMAL), initialVelocity = v.neighborOffsetY) }
+        }
+        if (abs(ps.neighborScale.value - 1f) > 0.0005f || abs(v.neighborScale) > 0.001f) {
+            launch { ps.neighborScale.animateTo(1f, Motion.jellyX(Motion.NORMAL), initialVelocity = v.neighborScale) }
+        }
+        if (abs(ps.shakeX.value) > 0.0005f || abs(v.shakeX) > 0.001f) {
+            launch { ps.shakeX.animateTo(0f, Motion.settle(Motion.NORMAL), initialVelocity = v.shakeX) }
+        }
+    }
+
     /**
      * Starts the given piece's animation in the board's long-lived [scope], replacing whatever that
-     * piece was still playing. The superseded animation is snapped to rest first, so a cancelled
-     * flight, pop or merge fade-in can never leave the piece displaced, shrunken or invisible.
+     * piece was still playing. Velocities are captured before cancellation and handed off smoothly
+     * without snapping back to rest.
      */
     private fun launchPrimary(ps: PieceAnimState, scope: CoroutineScope, block: suspend CoroutineScope.() -> Unit) {
         val previous = ps.primaryJob
         ps.primaryJob = scope.launch {
+            ps.handoffJellyVx = 0f
+            ps.handoffJellyVy = 0f
             if (previous != null && previous.isActive) {
+                val saved = SavedVelocities(
+                    offsetX = if (ps.flightVx != 0f) ps.flightVx else ps.offsetX.velocity,
+                    offsetY = if (ps.flightVy != 0f) ps.flightVy else ps.offsetY.velocity,
+                    jellyX = ps.jelly.x.velocity,
+                    jellyY = ps.jelly.y.velocity,
+                    alpha = ps.alpha.velocity,
+                    neighborOffsetX = ps.neighborOffsetX.velocity,
+                    neighborOffsetY = ps.neighborOffsetY.velocity,
+                    neighborScale = ps.neighborScale.velocity,
+                    shakeX = ps.shakeX.velocity,
+                )
                 previous.cancelAndJoin()
-                ps.snapToRest()
+                ps.flightVx = 0f
+                ps.flightVy = 0f
+                if (ps.hasSyncMove) {
+                    ps.offsetX.snapTo(ps.syncOffsetX)
+                    ps.offsetY.snapTo(ps.syncOffsetY)
+                    ps.hasSyncMove = false
+                }
+                if (ps.useSyncScaleY) {
+                    ps.jelly.y.snapTo(ps.syncScaleY)
+                    ps.useSyncScaleY = false
+                }
+                settleToRest(ps, saved)
+                // cancelAndJoin() zeroed jelly.x/y.velocity and the settle animations above have not
+                // started yet, so a kick in [block] must take the saved velocity explicitly.
+                ps.handoffJellyVx = saved.jellyX
+                ps.handoffJellyVy = saved.jellyY
             }
             block()
         }
+    }
+
+    private fun clampVelocity(v: Velocity, cellPx: Float, motionEnabled: Boolean): Velocity {
+        if (!motionEnabled || cellPx <= 0f) return Velocity.Zero
+        val maxV = 10f * cellPx
+        return Velocity(v.x.coerceIn(-maxV, maxV), v.y.coerceIn(-maxV, maxV))
     }
 
     /**
@@ -441,15 +548,18 @@ internal class BoardMotionState {
             when (event) {
                 is BoardDiffEvent.Move -> {
                     val ps = stateFor(event.uid)
+                    val clamped = clampVelocity(event.velocity, cellPx, motionEnabled = true)
+                    val speed = hypot(clamped.x, clamped.y)
+                    val a = 0.04f + 0.06f * (speed / (10f * cellPx)).coerceIn(0f, 1f)
                     launchPrimary(ps, scope) {
                         if (ps.hasSyncMove) {
                             ps.offsetX.snapTo(ps.syncOffsetX)
                             ps.offsetY.snapTo(ps.syncOffsetY)
                             ps.hasSyncMove = false
                         }
-                        launch { ps.offsetX.animateTo(0f, Motion.settle(Motion.PANEL)) }
-                        launch { ps.offsetY.animateTo(0f, Motion.settle(Motion.PANEL)) }
-                        ps.jelly.pop(1.08f, 0.92f, Motion.NORMAL)
+                        launch { ps.offsetX.animateTo(0f, Motion.settle(Motion.PANEL), initialVelocity = clamped.x) }
+                        launch { ps.offsetY.animateTo(0f, Motion.settle(Motion.PANEL), initialVelocity = clamped.y) }
+                        ps.jelly.kick(+a, -a, Motion.NORMAL, baseVx = ps.handoffJellyVx, baseVy = ps.handoffJellyVy)
                     }
                 }
 
@@ -462,23 +572,45 @@ internal class BoardMotionState {
                     val ps = stateFor(event.uid)
                     val startOffset = cellCenter(event.generatorCell, cellPx) - cellCenter(event.targetCell, cellPx)
                     val arcHeight = 0.6f * cellPx
+                    val d = hypot(startOffset.x, startOffset.y) / cellPx
+                    val squashAmp = 0.12f + (0.20f - 0.12f) * (d / 4f).coerceIn(0f, 1f)
                     launchPrimary(ps, scope) {
                         val startFrameMs = withFrameMillis { it }
+                        var prevFrameMs = startFrameMs
+                        var prevX = startOffset.x
+                        var prevY = startOffset.y
                         while (true) {
-                            val elapsed = withFrameMillis { it } - startFrameMs
-                            val raw = (elapsed.toFloat() / SPAWN_FLIGHT_MS).coerceIn(0f, 1f)
-                            val t = Motion.glideEase(raw)
+                            val nowFrameMs = withFrameMillis { it }
+                            val elapsed = nowFrameMs - startFrameMs
+                            val t = (elapsed.toFloat() / SPAWN_FLIGHT_MS).coerceIn(0f, 1f)
                             val inv = 1f - t
-                            ps.offsetX.snapTo(startOffset.x * inv)
-                            ps.offsetY.snapTo(startOffset.y * inv - arcHeight * 4f * t * inv)
-                            val sc = 0.5f + 0.5f * t
+                            val newX = startOffset.x * inv
+                            val newY = startOffset.y * inv - arcHeight * 4f * t * inv
+                            val dtMs = nowFrameMs - prevFrameMs
+                            if (dtMs > 0L) {
+                                val dtSec = dtMs / 1000f
+                                ps.flightVx = (newX - prevX) / dtSec
+                                ps.flightVy = (newY - prevY) / dtSec
+                            }
+                            prevFrameMs = nowFrameMs
+                            prevX = newX
+                            prevY = newY
+                            ps.offsetX.snapTo(newX)
+                            ps.offsetY.snapTo(newY)
+                            val sc = 0.5f + 0.5f * Motion.glideEase(t)
                             ps.jelly.x.snapTo(sc)
                             ps.jelly.y.snapTo(sc)
-                            if (raw >= 1f) break
+                            if (t >= 1f) break
                         }
+                        val vxLand = ps.flightVx * 0.25f
+                        val vyLand = ps.flightVy * 0.25f
+                        ps.flightVx = 0f
+                        ps.flightVy = 0f
                         ps.offsetX.snapTo(0f)
                         ps.offsetY.snapTo(0f)
-                        ps.jelly.pop(1.18f, 0.82f, Motion.PANEL)
+                        launch { ps.offsetX.animateTo(0f, Motion.settle(Motion.QUICK), initialVelocity = vxLand) }
+                        launch { ps.offsetY.animateTo(0f, Motion.settle(Motion.QUICK), initialVelocity = vyLand) }
+                        ps.jelly.kick(+squashAmp, -squashAmp, Motion.PANEL)
                     }
                 }
 
@@ -507,13 +639,16 @@ internal class BoardMotionState {
                             val ns = stateFor(nPiece.uid)
                             val dx = ((nIdx % BOARD_COLS) - mc).toFloat() * nudgePx
                             val dy = ((nIdx / BOARD_COLS) - mr).toFloat() * nudgePx
+                            val specX = Motion.jellyX(Motion.NORMAL)
+                            val specY = Motion.jellyY(Motion.NORMAL)
+                            val specS = Motion.jellyX(Motion.NORMAL)
                             scope.launch {
-                                ns.neighborOffsetX.snapTo(dx)
-                                ns.neighborOffsetY.snapTo(dy)
-                                ns.neighborScale.snapTo(0.96f)
-                                launch { ns.neighborOffsetX.animateTo(0f, Motion.jellyX(Motion.NORMAL)) }
-                                launch { ns.neighborOffsetY.animateTo(0f, Motion.jellyY(Motion.NORMAL)) }
-                                launch { ns.neighborScale.animateTo(1f, Motion.jellyX(Motion.NORMAL)) }
+                                val vx = ns.neighborOffsetX.velocity + Motion.impulseFor(dx, specX.dampingRatio, specX.stiffness)
+                                val vy = ns.neighborOffsetY.velocity + Motion.impulseFor(dy, specY.dampingRatio, specY.stiffness)
+                                val vs = ns.neighborScale.velocity + Motion.impulseFor(-0.04f, specS.dampingRatio, specS.stiffness)
+                                launch { ns.neighborOffsetX.animateTo(0f, specX, initialVelocity = vx) }
+                                launch { ns.neighborOffsetY.animateTo(0f, specY, initialVelocity = vy) }
+                                launch { ns.neighborScale.animateTo(1f, specS, initialVelocity = vs) }
                             }
                         }
                     }
@@ -550,10 +685,60 @@ internal class BoardMotionState {
     fun onDragBeginImmediate(uid: Long, scope: CoroutineScope) {
         val ps = stateFor(uid)
         ps.forceVisible = true
+        if (activePressedUid == uid) activePressedUid = null
         scope.launch {
             ps.alpha.snapTo(1f)
             ps.pressScale.snapTo(1f)
             ps.pressLiftY.snapTo(0f)
+        }
+    }
+
+    fun setPressed(uid: Long?, density: Density, scope: CoroutineScope, motionEnabled: Boolean) {
+        val prevUid = activePressedUid
+        if (prevUid == uid && (motionEnabled || uid == null)) return
+        activePressedUid = uid
+        if (prevUid != null && prevUid != uid) {
+            pieceStates[prevUid]?.let { prev ->
+                if (motionEnabled) {
+                    scope.launch { prev.pressScale.animateTo(1f, Motion.settle(Motion.QUICK)) }
+                    scope.launch { prev.pressLiftY.animateTo(0f, Motion.settle(Motion.QUICK)) }
+                } else {
+                    scope.launch {
+                        prev.pressScale.snapTo(1f)
+                        prev.pressLiftY.snapTo(0f)
+                    }
+                }
+            }
+        }
+        if (uid != null) {
+            val ps = stateFor(uid)
+            if (motionEnabled) {
+                val liftPx = with(density) { (-2).dp.toPx() }
+                scope.launch { ps.pressScale.animateTo(1.12f, Motion.settle(Motion.QUICK)) }
+                scope.launch { ps.pressLiftY.animateTo(liftPx, Motion.settle(Motion.QUICK)) }
+            } else {
+                scope.launch {
+                    ps.pressScale.snapTo(1f)
+                    ps.pressLiftY.snapTo(0f)
+                }
+            }
+        }
+    }
+
+    fun setHoverTarget(uid: Long?, scope: CoroutineScope, motionEnabled: Boolean) {
+        val prevUid = activeHoverUid
+        if (prevUid == uid && (motionEnabled || uid == null)) return
+        activeHoverUid = uid
+        if (prevUid != null && prevUid != uid) {
+            pieceStates[prevUid]?.let { prev ->
+                if (motionEnabled) scope.launch { prev.hoverScale.animateTo(1f, Motion.jellyX(Motion.NORMAL)) }
+                else scope.launch { prev.hoverScale.snapTo(1f) }
+            }
+        }
+        if (uid != null) {
+            val ps = stateFor(uid)
+            if (motionEnabled) scope.launch { ps.hoverScale.animateTo(HOVER_SCALE_OVER_CUE, Motion.jellyX(Motion.NORMAL)) }
+            else scope.launch { ps.hoverScale.snapTo(1f) }
         }
     }
 
@@ -564,16 +749,18 @@ internal class BoardMotionState {
         cellPx: Float,
         scope: CoroutineScope,
         motionEnabled: Boolean,
+        velocity: Velocity = Velocity.Zero,
     ) {
         if (!motionEnabled || cellPx <= 0f) return
         val ps = stateFor(uid)
         val originCenter = cellCenter(fromCell, cellPx)
         val delta = dropLocalPos - originCenter
+        val clamped = clampVelocity(velocity, cellPx, motionEnabled)
         launchPrimary(ps, scope) {
             ps.offsetX.snapTo(delta.x)
             ps.offsetY.snapTo(delta.y)
-            launch { ps.offsetX.animateTo(0f, Motion.settle(Motion.NORMAL)) }
-            launch { ps.offsetY.animateTo(0f, Motion.settle(Motion.NORMAL)) }
+            launch { ps.offsetX.animateTo(0f, Motion.settle(Motion.NORMAL), initialVelocity = clamped.x) }
+            launch { ps.offsetY.animateTo(0f, Motion.settle(Motion.NORMAL), initialVelocity = clamped.y) }
         }
     }
 
@@ -586,8 +773,8 @@ internal class BoardMotionState {
         if (!motionEnabled) return
         val ps = stateFor(uid)
         launchPrimary(ps, scope) {
-            if (isGenerator) ps.jelly.pop(1.08f, 0.88f, Motion.NORMAL)
-            else ps.jelly.pop(0.96f, 1.04f, Motion.NORMAL)
+            if (isGenerator) ps.jelly.kick(+0.08f, -0.12f, Motion.NORMAL, baseVx = ps.handoffJellyVx, baseVy = ps.handoffJellyVy)
+            else ps.jelly.kick(-0.04f, +0.04f, Motion.NORMAL, baseVx = ps.handoffJellyVx, baseVy = ps.handoffJellyVy)
         }
     }
 
@@ -604,6 +791,23 @@ internal class BoardMotionState {
             ps.shakeX.snapTo(0f)
             ps.shakeX.animateTo(0f, Motion.shake(), initialVelocity = velocity)
         }
+    }
+}
+
+/** 合成残影在 t ∈ [0,1]（MERGE_DELAY_MS 内的进度）时的 (scaleX, scaleY)。 */
+internal fun mergeGhostScale(t: Float, isTarget: Boolean): Pair<Float, Float> {
+    val clamped = t.coerceIn(0f, 1f)
+    if (!isTarget) {
+        val s = 1f - 0.15f * Motion.glideEase(clamped)
+        return s to s
+    }
+    return if (clamped <= 0.6f) {
+        val u = Motion.smoothstep(clamped / 0.6f)
+        val s = 1f - 0.10f * u
+        s to s
+    } else {
+        val u = Motion.smoothstep((clamped - 0.6f) / 0.4f)
+        (0.9f + 0.10f * u) to (0.9f - 0.15f * u)
     }
 }
 
