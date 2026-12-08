@@ -3,6 +3,7 @@ package com.example.cathousemerge.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
@@ -76,6 +77,12 @@ fun CatHouseApp(
     discovery: String? = null,
     discoveryId: Long = 0,
     onDiscoveryShown: () -> Unit = {},
+    onScreenView: (String) -> Unit = {},
+    onDialogueFinish: (sceneId: String, skipped: Boolean, durationMs: Long) -> Unit = { _, _, _ -> },
+    telemetrySummaryProvider: (() -> TelemetrySummary)? = null,
+    telemetryFilePath: String? = null,
+    onExportTelemetry: (() -> String)? = null,
+    onClearTelemetry: (() -> Unit)? = null,
 ) {
     CatTheme {
         ProvideMotion(settings) {
@@ -84,6 +91,11 @@ fun CatHouseApp(
         var started by rememberSaveable { mutableStateOf(false) }
         var showDebug by remember { mutableStateOf(false) }
         var dialogueId by remember { mutableStateOf<String?>(null) }
+        var dialogueOpenedAt by remember { mutableLongStateOf(0L) }
+        LaunchedEffect(screen) { onScreenView(screen) }
+        LaunchedEffect(dialogueId) {
+            if (dialogueId != null) dialogueOpenedAt = SystemClock.uptimeMillis()
+        }
         var choicePending by remember { mutableStateOf(false) }
         var toastVisible by remember { mutableStateOf(false) }
         var toastText by remember { mutableStateOf("") }
@@ -166,7 +178,14 @@ fun CatHouseApp(
             audio.play(Sfx.UI_BACK)
             when {
                 showDebug -> showDebug = false
-                dialogueId != null -> { dialogueId?.let { onAction(GameAction.SeenDialogue(it)) }; dialogueId = null }
+                dialogueId != null -> {
+                    dialogueId?.let { id ->
+                        val elapsed = (SystemClock.uptimeMillis() - dialogueOpenedAt).coerceAtLeast(0L)
+                        onDialogueFinish(id, true, elapsed)
+                        onAction(GameAction.SeenDialogue(id))
+                    }
+                    dialogueId = null
+                }
                 else -> screen = "board"
             }
         }
@@ -228,7 +247,21 @@ fun CatHouseApp(
                         val room = content.day(state.day).room
                         val roomRepaired = content.days.filter { it.room == room }.all { it.day in state.builtDays }
                         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                            DialogueOverlay(id, scene, room, roomRepaired, settings.reducedMotion) {
+                            DialogueOverlay(
+                                id = id,
+                                scene = scene,
+                                room = room,
+                                roomRepaired = roomRepaired,
+                                reducedMotion = settings.reducedMotion,
+                                onSkip = {
+                                    val elapsed = (SystemClock.uptimeMillis() - dialogueOpenedAt).coerceAtLeast(0L)
+                                    onDialogueFinish(id, true, elapsed)
+                                    latestOnAction(GameAction.SeenDialogue(id))
+                                    dialogueId = null
+                                },
+                            ) {
+                                val elapsed = (SystemClock.uptimeMillis() - dialogueOpenedAt).coerceAtLeast(0L)
+                                onDialogueFinish(id, false, elapsed)
                                 latestOnAction(GameAction.SeenDialogue(id))
                                 dialogueId = null
                             }
@@ -297,7 +330,16 @@ fun CatHouseApp(
                 stampDay?.let { dayNumber ->
                     DayTransitionOverlay(day = dayNumber) { stampDay = null }
                 }
-                DebugPanel(showDebug, content, state, onAction) { showDebug = false }
+                DebugPanel(
+                    visible = showDebug,
+                    content = content,
+                    state = state,
+                    onAction = onAction,
+                    telemetrySummaryProvider = telemetrySummaryProvider,
+                    telemetryFilePath = telemetryFilePath,
+                    onExportTelemetry = onExportTelemetry,
+                    onClearTelemetry = onClearTelemetry,
+                ) { showDebug = false }
             }
         }
         }

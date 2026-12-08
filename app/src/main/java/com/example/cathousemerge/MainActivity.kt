@@ -70,6 +70,12 @@ class MainActivity : ComponentActivity() {
                         discovery = ui.discovery,
                         discoveryId = ui.discoveryId,
                         onDiscoveryShown = model::clearDiscovery,
+                        onScreenView = model::trackScreen,
+                        onDialogueFinish = model::trackDialogueFinish,
+                        telemetrySummaryProvider = model::telemetrySummary,
+                        telemetryFilePath = model.telemetryFilePath(),
+                        onExportTelemetry = model::exportTelemetry,
+                        onClearTelemetry = model::clearTelemetry,
                     )
                 }
             } else {
@@ -90,6 +96,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         gameViewModel.audio.setForeground(true)
+        gameViewModel.onSessionStart()
     }
 
     override fun onResume() {
@@ -104,6 +111,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        gameViewModel.onSessionEnd()
         gameViewModel.audio.setForeground(false)
         super.onStop()
     }
