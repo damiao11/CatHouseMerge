@@ -1,6 +1,9 @@
 package com.example.cathousemerge.ui
 
 import com.example.cathousemerge.audio.LocalGameAudio
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import androidx.activity.compose.BackHandler
@@ -50,6 +53,7 @@ import com.example.cathousemerge.game.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun SummaryScreen(content: GameContent, state: GameState, onAction: (GameAction) -> Unit, onNavigate: (String) -> Unit) {
@@ -618,11 +622,30 @@ private fun SettingToggleRow(title: String, subtitle: String, toggle: @Composabl
 }
 
 @Composable
-internal fun DebugPanel(visible: Boolean, content: GameContent, state: GameState, onAction: (GameAction) -> Unit, onDismiss: () -> Unit) {
+internal fun DebugPanel(
+    visible: Boolean,
+    content: GameContent,
+    state: GameState,
+    onAction: (GameAction) -> Unit,
+    telemetrySummaryProvider: (() -> TelemetrySummary)? = null,
+    telemetryFilePath: String? = null,
+    onExportTelemetry: (() -> String)? = null,
+    onClearTelemetry: (() -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
     var day by remember(state.day) { mutableFloatStateOf(state.day.toFloat()) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var backgroundRunning by remember { mutableStateOf(false) }
     var backgroundStatus by remember { mutableStateOf<String?>(null) }
+    var telemetrySummary by remember { mutableStateOf<TelemetrySummary?>(null) }
+    var telemetryStatus by remember { mutableStateOf<String?>(null) }
+    var telemetryRefreshTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(visible, telemetryRefreshTick, telemetrySummaryProvider) {
+        if (visible && telemetrySummaryProvider != null) {
+            telemetrySummary = withContext(Dispatchers.IO) { telemetrySummaryProvider() }
+        }
+    }
     GameDialog(
         visible = visible,
         onDismissRequest = onDismiss,
@@ -662,6 +685,65 @@ internal fun DebugPanel(visible: Boolean, content: GameContent, state: GameState
             Text("为当前订单补齐物品", style = MaterialTheme.typography.titleSmall, color = Ink)
             content.ordersForDay(state.day).filter { it.id !in state.delivered }.forEach { order ->
                 GameSecondaryButton("补齐 ${order.id}", { onAction(GameAction.DebugFillOrder(order.id)); onDismiss() }, Modifier.fillMaxWidth().testTag("debug_fill_${order.id}"))
+            }
+            if (telemetrySummaryProvider != null) {
+                HorizontalDivider(color = Line)
+                Text("埋点统计（本地 JSONL）", style = MaterialTheme.typography.titleSmall, color = Ink)
+                val summary = telemetrySummary
+                if (summary != null) {
+                    val topBlocked = if (summary.blockedByReason.isEmpty()) {
+                        "无"
+                    } else {
+                        summary.blockedByReason.entries
+                            .sortedByDescending { it.value }
+                            .take(3)
+                            .joinToString("，") { "${it.key}:${it.value}" }
+                    }
+                    Text(
+                        "总事件 ${summary.totalEvents} · 最高第 ${summary.maxDayReached} 天\n" +
+                            "产出 ${summary.spawns} · 合成 ${summary.merges} · 交付 ${summary.ordersDelivered} · 修缮 ${summary.builds}\n" +
+                            "卖出 ${summary.sells}（撤销 ${summary.sellUndos}） · 扩仓 ${summary.warehouseExpands} · 买工具 ${summary.generatorBuys}\n" +
+                            "对话读完 ${summary.dialoguesFinished} / 跳过 ${summary.dialoguesSkipped}\n" +
+                            "受阻 Top：$topBlocked",
+                        Modifier.testTag("debug_telemetry_summary"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Muted,
+                    )
+                }
+                telemetryFilePath?.let { path ->
+                    Text("文件：$path", style = MaterialTheme.typography.bodySmall, color = Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GameSecondaryButton(
+                        "复制埋点",
+                        onClick = {
+                            scope.launch {
+                                val (jsonl, count) = withContext(Dispatchers.IO) {
+                                    val text = onExportTelemetry?.invoke().orEmpty()
+                                    val lineCount = if (text.isBlank()) 0 else text.lineSequence().count { it.isNotBlank() }
+                                    text to lineCount
+                                }
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText("telemetry", jsonl))
+                                telemetryStatus = if (count == 0) "暂无埋点数据可复制" else "已复制 $count 条事件到剪贴板"
+                            }
+                        },
+                        modifier = Modifier.weight(1f).testTag("debug_telemetry_copy"),
+                    )
+                    GameSecondaryButton(
+                        "清空埋点",
+                        onClick = {
+                            onClearTelemetry?.invoke()
+                            telemetryStatus = "已清空本地埋点"
+                            telemetryRefreshTick++
+                        },
+                        modifier = Modifier.weight(1f).testTag("debug_telemetry_clear"),
+                        textColor = ErrorInk,
+                    )
+                }
+                telemetryStatus?.let {
+                    Text(it, Modifier.testTag("debug_telemetry_status"), style = MaterialTheme.typography.bodySmall, color = Muted)
+                }
             }
         },
     )

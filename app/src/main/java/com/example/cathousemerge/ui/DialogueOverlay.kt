@@ -46,6 +46,7 @@ internal fun DialogueOverlay(
     room: String,
     roomRepaired: Boolean,
     reducedMotion: Boolean,
+    onSkip: (() -> Unit)? = null,
     onFinish: () -> Unit,
 ) {
     ProvideMotion(reducedMotion) {
@@ -155,7 +156,7 @@ internal fun DialogueOverlay(
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.60f)))
             // Art and scrim stay edge-to-edge; only the controls respect the system bars.
             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                TextButton(onFinish, Modifier.align(Alignment.TopEnd).padding(12.dp).testTag("dialogue_skip")) {
+                TextButton({ onSkip?.invoke() ?: onFinish() }, Modifier.align(Alignment.TopEnd).padding(12.dp).testTag("dialogue_skip")) {
                     Text("略过这段", color = CardPaper)
                 }
                 Box(

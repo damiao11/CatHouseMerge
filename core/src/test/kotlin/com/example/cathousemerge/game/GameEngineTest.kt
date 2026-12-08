@@ -532,4 +532,95 @@ class GameEngineTest {
         assertEquals("棋盘满了，先腾个位置", fullRes.message)
         assertEquals(full, fullRes.state)
     }
+
+    @Test
+    fun telemetry_mapsGameplayAndBlockedEventsAndSummarizes() {
+        val sid = "sess01"
+        val recorded = mutableListOf<TelemetryEvent>()
+        fun dispatch(state: GameState, action: GameAction, dayDurationSec: Long? = null, dayEnergySpent: Int? = null): GameState {
+            val result = engine.reduce(state, action, now, 0.0)
+            recorded += TelemetryMapper.forAction(engine, action, state, result, now, sid, dayDurationSec, dayEnergySpent)
+            return result.state
+        }
+
+        // 1. Spawn success, no_energy, and board_full
+        val spawnState = withBoard(0 to generator(1))
+        dispatch(spawnState, GameAction.Spawn(0))
+        assertEquals("piece_spawn", recorded.last().name)
+        assertEquals("wood", recorded.last().params["chain"])
+
+        dispatch(spawnState.copy(energy = 0), GameAction.Spawn(0))
+        assertEquals("action_blocked", recorded.last().name)
+        assertEquals("no_energy", recorded.last().params["reason"])
+
+        val fullBoard = List<Piece?>(BOARD_SIZE) { if (it == 0) generator(1) else item(it.toLong() + 1) }
+        dispatch(spawnState.copy(board = fullBoard), GameAction.Spawn(0))
+        assertEquals("action_blocked", recorded.last().name)
+        assertEquals("board_full", recorded.last().params["reason"])
+
+        // 2. Move merge, invalid merge, and plain move (no event)
+        val mergeStart = withBoard(0 to item(1), 1 to item(2), 2 to item(3, level = 2))
+        val afterMerge = dispatch(mergeStart, GameAction.Move(0, 1))
+        assertEquals("piece_merge", recorded.last().name)
+        assertEquals("item", recorded.last().params["kind"])
+        assertEquals("2", recorded.last().params["result_level"])
+
+        dispatch(afterMerge, GameAction.Move(1, 2))
+        assertEquals("piece_merge", recorded.last().name)
+
+        val countBeforePlainMove = recorded.size
+        val movedPlain = dispatch(mergeStart, GameAction.Move(0, 10))
+        assertEquals(countBeforePlainMove, recorded.size)
+        dispatch(movedPlain, GameAction.Move(10, 2))
+        assertEquals("action_blocked", recorded.last().name)
+        assertEquals("invalid_merge", recorded.last().params["reason"])
+
+        // 3. Deliver, Build, NextDay
+        var dayState = engine.newGame(now).copy(coins = 500)
+        val day1Orders = content.ordersForDay(1)
+        for (order in day1Orders) {
+            dayState = fillOrder(dayState, order)
+            dayState = dispatch(dayState, GameAction.Deliver(order.id))
+        }
+        assertTrue(recorded.any { it.name == "order_deliver" && it.params["order_id"] == day1Orders.first().id })
+        dayState = dispatch(dayState, GameAction.Build)
+        assertEquals("room_build", recorded.last().name)
+        val day2State = dispatch(dayState, GameAction.NextDay, dayDurationSec = 42L, dayEnergySpent = 12)
+        assertEquals(2, day2State.day)
+        val lastTwo = recorded.takeLast(2)
+        assertEquals(listOf("day_complete", "day_start"), lastTwo.map { it.name })
+        assertEquals("42", lastTwo[0].params["duration_sec"])
+        assertEquals("12", lastTwo[0].params["energy_spent"])
+        assertEquals(2, lastTwo[1].day)
+
+        // 4. Sell (demanded) & UndoSell
+        val day2Order = content.ordersForDay(2).first()
+        val demandedReq = day2Order.req.first()
+        val sellStart = withBoard(4 to item(10, demandedReq.chain, demandedReq.level)).copy(day = 2, coins = 50)
+        val afterSell = dispatch(sellStart, GameAction.Sell(4))
+        assertEquals("item_sell", recorded.last().name)
+        assertEquals("true", recorded.last().params["was_demanded"])
+        val sellPrice = recorded.last().params.getValue("price").toInt()
+        dispatch(afterSell, GameAction.UndoSell(4, demandedReq.chain, demandedReq.level, sellPrice))
+        assertEquals("item_sell_undo", recorded.last().name)
+
+        // 5. Summary aggregation (including dialogue events)
+        recorded += TelemetryEvent("dialogue_finish", now, sid, 2, mapOf("skipped" to "false"))
+        recorded += TelemetryEvent("dialogue_finish", now, sid, 2, mapOf("skipped" to "true"))
+        val summary = TelemetrySummary.fromEvents(recorded)
+        assertEquals(recorded.size, summary.totalEvents)
+        assertEquals(1, summary.spawns)
+        assertEquals(2, summary.merges)
+        assertEquals(day1Orders.size, summary.ordersDelivered)
+        assertEquals(1, summary.builds)
+        assertEquals(1, summary.daysCompleted)
+        assertEquals(1, summary.sells)
+        assertEquals(1, summary.sellUndos)
+        assertEquals(1, summary.blockedByReason["no_energy"])
+        assertEquals(1, summary.blockedByReason["board_full"])
+        assertEquals(1, summary.blockedByReason["invalid_merge"])
+        assertEquals(1, summary.dialoguesFinished)
+        assertEquals(1, summary.dialoguesSkipped)
+        assertEquals(2, summary.maxDayReached)
+    }
 }
