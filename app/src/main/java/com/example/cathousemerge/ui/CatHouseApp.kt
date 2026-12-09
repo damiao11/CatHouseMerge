@@ -246,25 +246,23 @@ fun CatHouseApp(
                     content.dialogue.scenes[id]?.let { scene ->
                         val room = content.day(state.day).room
                         val roomRepaired = content.days.filter { it.room == room }.all { it.day in state.builtDays }
-                        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                            DialogueOverlay(
-                                id = id,
-                                scene = scene,
-                                room = room,
-                                roomRepaired = roomRepaired,
-                                reducedMotion = settings.reducedMotion,
-                                onSkip = {
-                                    val elapsed = (SystemClock.uptimeMillis() - dialogueOpenedAt).coerceAtLeast(0L)
-                                    onDialogueFinish(id, true, elapsed)
-                                    latestOnAction(GameAction.SeenDialogue(id))
-                                    dialogueId = null
-                                },
-                            ) {
+                        DialogueOverlay(
+                            id = id,
+                            scene = scene,
+                            room = room,
+                            roomRepaired = roomRepaired,
+                            reducedMotion = settings.reducedMotion,
+                            onSkip = {
                                 val elapsed = (SystemClock.uptimeMillis() - dialogueOpenedAt).coerceAtLeast(0L)
-                                onDialogueFinish(id, false, elapsed)
+                                onDialogueFinish(id, true, elapsed)
                                 latestOnAction(GameAction.SeenDialogue(id))
                                 dialogueId = null
-                            }
+                            },
+                        ) {
+                            val elapsed = (SystemClock.uptimeMillis() - dialogueOpenedAt).coerceAtLeast(0L)
+                            onDialogueFinish(id, false, elapsed)
+                            latestOnAction(GameAction.SeenDialogue(id))
+                            dialogueId = null
                         }
                     }
                 }

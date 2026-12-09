@@ -10,6 +10,7 @@ object MergeHints {
         board: List<Piece?>,
         demandedItemIds: Set<String>,
         mainChain: String?,
+        generatorCap: Int = 1,
     ): MergePairHint? {
         var best: MergePairHint? = null
         var bestDemanded = false
@@ -19,18 +20,20 @@ object MergeHints {
 
         for (i in board.indices) {
             val a = board[i] ?: continue
-            if (a.kind != PieceKind.ITEM) continue
-            val nextId = "${a.chain}_${a.level + 1}"
-            if (nextId !in content.itemById) continue
+            val canUpgrade = when (a.kind) {
+                PieceKind.ITEM -> "${a.chain}_${a.level + 1}" in content.itemById
+                PieceKind.GENERATOR -> a.level < generatorCap
+            }
+            if (!canUpgrade) continue
 
-            val demanded = nextId in demandedItemIds
+            val demanded = a.kind == PieceKind.ITEM && "${a.chain}_${a.level + 1}" in demandedItemIds
             val isMain = a.chain == mainChain
             val rowA = i / BOARD_COLS
             val colA = i % BOARD_COLS
 
             for (j in (i + 1) until board.size) {
                 val b = board[j] ?: continue
-                if (b.kind != PieceKind.ITEM || b.chain != a.chain || b.level != a.level) continue
+                if (b.kind != a.kind || b.chain != a.chain || b.level != a.level) continue
 
                 val dist = abs(rowA - j / BOARD_COLS) + abs(colA - j % BOARD_COLS)
                 val better = when {

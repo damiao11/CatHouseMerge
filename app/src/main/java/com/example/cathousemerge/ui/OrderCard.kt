@@ -68,6 +68,9 @@ internal fun OrderCard(
     onClick: () -> Unit,
 ) {
     val done = order.id in state.delivered
+    val warehouseCounts = remember(state.warehouse) {
+        state.warehouse.filter { it.kind == PieceKind.ITEM }.groupingBy(Piece::itemId).eachCount()
+    }
     val fontScale = LocalDensity.current.fontScale
     val width = cardWidth ?: orderCardSpecWidth(fontScale)
     val avatarSize = if (width < ORDER_CARD_COMPACT_WIDTH) 40.dp else 50.dp
@@ -152,6 +155,16 @@ internal fun OrderCard(
                                 if (satisfied) Box(Modifier.align(Alignment.BottomEnd).size(13.dp).background(ReadyGreen, CircleShape)
                                     .border(1.dp, ReadyOutline, CircleShape), contentAlignment = Alignment.Center) {
                                     Icon(Icons.Outlined.Check, null, Modifier.size(10.dp), tint = Leaf)
+                                } else if (!done && (warehouseCounts[req.itemId] ?: 0) > 0) {
+                                    Box(
+                                        Modifier.align(Alignment.TopEnd)
+                                            .background(Wood, RoundedCornerShape(5.dp))
+                                            .border(1.dp, DarkWood, RoundedCornerShape(5.dp))
+                                            .padding(horizontal = 3.dp, vertical = 1.dp)
+                                            .testTag("order_warehouse_hint_${order.id}_$index"),
+                                    ) {
+                                        Text("仓", fontSize = 8.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold, color = Ink)
+                                    }
                                 }
                             }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,

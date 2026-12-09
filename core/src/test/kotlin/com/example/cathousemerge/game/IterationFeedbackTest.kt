@@ -256,4 +256,39 @@ class IterationFeedbackTest {
         assertEquals("你离开了 2 小时 5 分钟，体力恢复了 62 点", awayMessage(62, (2 * 60 + 5) * 60_000L, false))
         assertEquals("你离开了 3 小时 0 分钟，体力已回满", awayMessage(90, 3 * 3_600_000L, true))
     }
+
+    @Test fun advice_generatorHintsAndBoardAdvice() {
+        val game = GameEngine(content)
+        val genBoard = state(0 to generator(1, "wood", 1), 1 to generator(2, "wood", 1)).board
+        assertNull(MergeHints.find(content, genBoard, emptySet(), "wood", generatorCap = 1))
+        assertEquals(MergePairHint(0, 1), MergeHints.find(content, genBoard, emptySet(), "wood", generatorCap = 2))
+
+        val day2Order = content.ordersForDay(2).first()
+        val demandedReq = day2Order.req.first()
+        val nearFullBoard = MutableList<Piece?>(BOARD_SIZE) { idx ->
+            when (idx) {
+                0 -> generator(1, "wood", 1)
+                1 -> Piece(2, demandedReq.chain, demandedReq.level, PieceKind.ITEM)
+                2 -> Piece(3, "wood", 3, PieceKind.ITEM)
+                3 -> Piece(4, "wood", 1, PieceKind.ITEM)
+                61, 62 -> null
+                else -> Piece(100L + idx, "wood", 4, PieceKind.ITEM)
+            }
+        }
+        val day1NearFull = GameState(day = 1, board = nearFullBoard, energyAt = now, nextUid = 300)
+        assertNull(BoardAdvice.cheapestSellableIndex(game, day1NearFull))
+
+        val day2PlentifulSpace = day1NearFull.copy(
+            day = 2,
+            board = nearFullBoard.toMutableList().apply { this[60] = null },
+        )
+        assertNull(BoardAdvice.cheapestSellableIndex(game, day2PlentifulSpace))
+
+        val day2NearFull = day1NearFull.copy(day = 2)
+        assertEquals(3, BoardAdvice.cheapestSellableIndex(game, day2NearFull))
+
+        assertTrue(BoardAdvice.isLowEnergy(day2NearFull.copy(energy = 0)))
+        assertTrue(BoardAdvice.isLowEnergy(day2NearFull.copy(energy = 9)))
+        assertFalse(BoardAdvice.isLowEnergy(day2NearFull.copy(energy = 10)))
+    }
 }
