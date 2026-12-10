@@ -111,6 +111,18 @@ internal suspend fun preloadScene(context: Context, path: String) {
     decodeScene(context, path)
 }
 
+/** The decoded scene at [path] (null until it loads), for callers that draw it themselves. */
+@Composable
+internal fun rememberSceneBitmap(path: String): androidx.compose.ui.graphics.ImageBitmap? {
+    val context = LocalContext.current
+    // A cache hit seeds the state synchronously, so there is no leading null/grey frame.
+    var bitmap by remember(path) { mutableStateOf(cachedScene(path)) }
+    LaunchedEffect(path) {
+        if (bitmap == null) bitmap = decodeScene(context, path)
+    }
+    return bitmap
+}
+
 @Composable
 internal fun SceneImage(
     path: String,
@@ -119,12 +131,7 @@ internal fun SceneImage(
     alignment: Alignment = Alignment.Center,
     placeholder: Color = Paper,
 ) {
-    val context = LocalContext.current
-    // A cache hit seeds the state synchronously, so there is no leading null/grey frame.
-    var bitmap by remember(path) { mutableStateOf(cachedScene(path)) }
-    LaunchedEffect(path) {
-        if (bitmap == null) bitmap = decodeScene(context, path)
-    }
+    val bitmap = rememberSceneBitmap(path)
     Box(modifier.background(placeholder)) {
         bitmap?.let { Image(it, description, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = alignment) }
     }

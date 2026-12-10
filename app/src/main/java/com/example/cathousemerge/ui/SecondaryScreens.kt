@@ -59,7 +59,7 @@ import kotlinx.coroutines.withContext
 internal fun SummaryScreen(content: GameContent, state: GameState, onAction: (GameAction) -> Unit, onNavigate: (String) -> Unit) {
     val today = content.day(state.day)
     val orders = content.ordersForDay(state.day)
-    val scene = when (state.day) { 6 -> "door"; 12 -> "lights"; 18 -> "garden"; 24 -> "ending"; else -> null }
+    val scene = chapterScene(state.day)
     Box(Modifier.fillMaxSize()) {
         SceneImage(if (scene == null) "rooms/room_${today.room}_${if (state.day % 3 == 0) "after" else "before"}.webp" else "scenes/scene_$scene.webp", "今天的猫屋", Modifier.fillMaxSize(), placeholder = Ink.copy(alpha = 0.9f))
         // Dark gradient scrim: lighter at the top edge, deepest behind the copy so cream text keeps its contrast.

@@ -22,6 +22,7 @@ android-assets/
 | 猫 | `cat_{名}[_happy|_turned].png` | 384×384 | PNG-24 带透明 | 显示 44dp（订单卡圆形裁切） |
 | 房间 | `room_{房}_{before|after}.webp` | 1080×1920 | WebP q86 | 建造界面全屏 `Crop` |
 | 插画 | `scene_{id}.webp` | 1080×1920 | WebP q86 | 启动 / 章末 / 结局全屏 |
+| 每日 CG（可选） | `cg_day_{N}.webp`，放 `scenes/` | 1080×1920 | WebP q86 | 第 N 天修缮完成后全屏；放进来即生效，清单见 docs/12 · 9.1 |
 
 总大小 **13.9 MB**。
 
