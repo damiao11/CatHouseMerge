@@ -1,0 +1,467 @@
+% !TeX program = xelatex
+% 猫屋合合 · 项目演示稿（10 页）
+% 模板：HZNU Beamer Template（非官方）https://github.com/Tianbaidi/Hznu_Beamer_Template
+\documentclass[10pt,aspectratio=169]{beamer}
+
+\usepackage{ctex}
+\usepackage{hznu}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,calc}
+
+\usefonttheme[onlymath]{serif}
+\graphicspath{{img/}}
+
+\tikzset{
+  box/.style={draw=hznuBlue,fill=hznuSky,rounded corners=3pt,
+    minimum height=.75cm,align=center,font=\small\bfseries,text=hznuNavy},
+  gold/.style={box,draw=hznuGold,fill=hznuGold!12},
+  flow/.style={-{Stealth[length=2mm]},thick,color=hznuBlue},
+  lbl/.style={font=\scriptsize,color=hznuMuted},
+}
+\newcommand{\shot}[2][4.6cm]{%
+  \tikz\node[inner sep=0pt,draw=hznuLine,line width=.6pt,rounded corners=2pt]
+    {\includegraphics[height=#1]{#2}};}
+\newcommand{\swatch}[2]{%
+  \definecolor{swc}{HTML}{#1}%
+  \tikz[baseline=-.6ex]\filldraw[fill=swc,draw=hznuLine,rounded corners=1pt]
+    (0,-.17) rectangle (.34,.17);\,{\scriptsize #2}}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcommand{\ev}[1]{\texttt{\footnotesize #1}}
+
+% ============================================================
+% 标题信息（作者、学院请按实际情况替换）
+% ============================================================
+\title[猫屋合合 · Cat House Merge]{猫屋合合 · Cat House Merge}
+\subtitle{家居修缮主题的 Android 合成游戏}
+
+\author[小组成员]{%
+  \texorpdfstring{%
+    小组成员：陈家浩、李筱晗 \\\medskip
+    %
+  }{小组成员}%
+}
+
+\institute[学院]{%
+  
+  杭州师范大学%
+}
+
+\date{2026 年 12 月}
+
+\begin{document}
+
+% ============================================================ 1
+\begin{frame}[plain]
+  \titlepage
+\end{frame}
+
+% ============================================================ 2
+\section{选品}
+\begin{frame}{选品：为什么做这款游戏}
+  \framesubtitle{故事背景：玩家继承了外婆的老屋，屋里还住着六只猫}
+  \begin{columns}[T]
+    \begin{column}{.36\textwidth}
+      \begin{block}{为什么选合成类}
+        \small
+        \begin{itemize}
+          \item 手机上常见的休闲玩法，两个相同的合成一个，好上手
+          \item 把乱的棋盘慢慢理整齐，本身就让人舒服
+          \item 棋盘只有 7×9 共 63 格，拖拽和数值都能自己写，两个人做得完
+          \item 规则和数值都能写成数据，方便调难度、加埋点
+        \end{itemize}
+      \end{block}
+      \begin{exampleblock}{和同类游戏的区别}
+        \small 没有内购和广告，也不会失败。每修好一间房，猫就和你亲近一些，
+        修房子的进度和猫的剧情一起往前走。
+      \end{exampleblock}
+    \end{column}
+    \begin{column}{.60\textwidth}
+      \structure{\small 主题怎么选：合成链要从材料做到成品，成品能放进房间}\par\vspace{2pt}
+      \scriptsize
+      \renewcommand{\arraystretch}{1.12}
+      \begin{tabular}{@{}lcccc@{}}
+        \toprule
+        & 清洁 & 器材工具 & 食物 & \textbf{家居修缮} \\
+        \midrule
+        低级物品是高级物品的材料 & $\times$ & $\triangle$ & $\checkmark$ & $\checkmark$ 木屑→木板→书架 \\
+        最高级是成品 & $\times$ & $\triangle$ & $\checkmark$ & $\checkmark$ 衣柜、沙发、茶具 \\
+        符合修老屋的故事 & 强 & 强 & 弱 & \textbf{最强} \\
+        能和猫联系起来 & 弱 & 弱 & 强 & \textbf{强}（猫窝、猫爬架）\\
+        内容够做 24 天 & 低 & 中 & 高 & \textbf{高} \\
+        \bottomrule
+      \end{tabular}
+      \vspace{.4cm}
+
+      \structure{\small 参考的游戏}\par\vspace{2pt}
+      \begin{tabular}{@{}lll@{}}
+        \toprule
+        游戏 & 借鉴 & 不做 \\
+        \midrule
+        肥鹅美食街 & 订单节奏、动物角色 & 配方、火候 \\
+        四季合合 & 章节感、装修对比 & 大地图、多区域并行 \\
+        Merge Mansion & 剧情钩子、空间压力 & 复杂 NPC 线、体力内购 \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================ 3
+\section{关卡设计}
+\begin{frame}{关卡设计（一）：24 关的整体安排}
+  \framesubtitle{一天是一关，共 4 章，每章 2 间房，每间房 3 天}
+  \begin{columns}[c]
+    \begin{column}{.62\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[
+          width=9.4cm,height=5.0cm,
+          xmin=0.5,xmax=24.5,ymin=0,ymax=8.2,
+          xtick={1,3,6,9,12,15,18,21,24},
+          ytick={0,2,4,6,8},
+          xlabel={天（关卡）},ylabel={难度},
+          label style={font=\scriptsize,color=hznuMuted},
+          tick label style={font=\scriptsize},
+          axis lines=left,axis line style={hznuMuted},
+          legend style={font=\tiny,draw=none,fill=none,at={(.5,-.3)},anchor=north,legend columns=2,column sep=8pt},
+          legend cell align=left,
+          clip=false,
+        ]
+          \node[font=\tiny,color=hznuMuted] at (axis cs:3.5,8.05) {一·门口};
+          \node[font=\tiny,color=hznuMuted] at (axis cs:9.5,8.05) {二·起居};
+          \node[font=\tiny,color=hznuMuted] at (axis cs:15.5,8.05) {三·烟火};
+          \node[font=\tiny,color=hznuMuted] at (axis cs:21.5,8.05) {四·高处};
+          \draw[hznuLine] (axis cs:6.5,0) -- (axis cs:6.5,7.8);
+          \draw[hznuLine] (axis cs:12.5,0) -- (axis cs:12.5,7.8);
+          \draw[hznuLine] (axis cs:18.5,0) -- (axis cs:18.5,7.8);
+          \addplot[ybar,area legend,bar width=4.5pt,fill=hznuGold!45,draw=none] coordinates {
+            (1,2.32)(2,3.52)(3,3.2)(4,3.36)(5,3.84)(6,4.08)(7,3.04)(8,3.6)(9,4.08)
+            (10,5.76)(11,6.48)(12,6.88)(13,6.0)(14,7.2)(15,7.52)(16,7.52)(17,7.68)
+            (18,7.68)(19,3.12)(20,3.12)(21,3.6)(22,4.24)(23,5.36)(24,2.96)};
+          \addlegendentry{当天所需体力（放大 8 倍显示）}
+          \addplot[thick,color=hznuBlue,mark=*,mark size=1.4pt] coordinates {
+            (1,1)(2,1.5)(3,2)(4,3)(5,3.5)(6,4)(7,3.5)(8,4)(9,4.5)(10,5)(11,5.5)(12,6)
+            (13,5.5)(14,6)(15,6.5)(16,6)(17,6.5)(18,7)(19,5)(20,5.5)(21,6)(22,6.5)
+            (23,7)(24,7.5)};
+          \addlegendentry{难度}
+          \node[font=\tiny,color=hznuNavy,anchor=north] at (axis cs:7,3.2) {回落};
+          \node[font=\tiny,color=hznuNavy,anchor=north] at (axis cs:13,5.2) {回落};
+          \node[font=\tiny,color=hznuNavy,anchor=north] at (axis cs:19,4.7) {剧情关};
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{.36\textwidth}
+      \footnotesize
+      \begin{block}{关、房间、章节}
+        \begin{itemize}
+          \item \textbf{一天}：交完当天订单并完成建造，约 6–14 分钟
+          \item \textbf{一间房}：3 天，每天修一步，第 3 天修好
+          \item \textbf{一章}：6 天，章末有一次大变化，比如全屋通电、院子开花
+        \end{itemize}
+      \end{block}
+      \begin{block}{难度怎么排}
+        \begin{itemize}
+          \item 总体越来越难，换新房间时降一点
+          \item 第 7、13、19 天是新章节开头，难度明显回落
+          \item 第 17、18 天体力最紧，接近一整管
+          \item 最后一天难度高但体力要求低，重点是看结局
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================ 4
+\begin{frame}{关卡设计（二）：单个关卡怎么设计}
+  \begin{columns}[T]
+    \begin{column}{.47\textwidth}
+      \begin{block}{调难度的 5 个参数}
+        \footnotesize
+        \renewcommand{\arraystretch}{1.05}
+        \begin{tabularx}{\linewidth}{@{}l L@{}}
+          订单数和件数 & 每天 3–6 单，每单 2–10 件 \\
+          订单等级 & 每高 1 级，工作量翻一倍 \\
+          建造费用 & 影响一天要玩多久 \\
+          生成器上限 & 每章升 1 级，产出约 ×1.4 \\
+          新物品链 & 每 3 天加一条，用到时再教 \\
+        \end{tabularx}
+      \end{block}
+      \begin{block}{体力按订单量算出来}
+        \footnotesize 根据当天订单要的物品和生成器的产出，算出这一天要用多少体力，
+        保证每天都不超过一管（150 点）。
+      \end{block}
+      \begin{alertblock}{前 3 天是教学}
+        \footnotesize 没有随机内容，订单和金币都是定值。
+        第 1 天约 90 秒学会点生成器、合成和交订单。
+      \end{alertblock}
+    \end{column}
+    \begin{column}{.50\textwidth}
+      \begin{block}{常用的几种关卡安排}
+        \footnotesize
+        \renewcommand{\arraystretch}{1.05}
+        \begin{tabularx}{\linewidth}{@{}>{\bfseries}l L l@{}}
+          空间题 & 一单要 5–6 件，得提前留出格子 & D2 D8 \\
+          共用材料 & 两个订单要同一种 3 级物品 & D7 D13 \\
+          等级跨越 & 前一天最高 4 级，这天要 5 级 & D10 D22 \\
+          降压关 & 难了几天后，放一天轻松的 & D7 D16 \\
+          剧情关 & 难度降低，对话和剧情更多 & D19–21 \\
+        \end{tabularx}
+      \end{block}
+      \begin{block}{新玩法按天开放}
+        \footnotesize
+        第 2 天出售，第 3 天建造，第 4 天生成器升级和仓库，
+        第 8 天两条链同时用，第 14 天装修二选一，第 17 天跨链订单
+      \end{block}
+      \begin{exampleblock}{金币收支}
+        \footnotesize 订单共收入 36930 金币，建造花 26595，
+        剩下约 1 万由玩家决定买生成器还是扩仓库。
+      \end{exampleblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================ 5
+\section{美术}
+\begin{frame}{美术：温暖、怀旧的画面}
+  \framesubtitle{画面的主线是老屋从破旧到修好的变化}
+  \begin{columns}[T]
+    \begin{column}{.55\textwidth}
+      \centering
+      \begin{tabular}{@{}c@{\hspace{3pt}}c@{\hspace{10pt}}c@{\hspace{3pt}}c@{}}
+        \includegraphics[height=2.35cm]{room_living_before.jpg} &
+        \includegraphics[height=2.35cm]{room_living_after.jpg} &
+        \includegraphics[height=2.35cm]{room_kitchen_before.jpg} &
+        \includegraphics[height=2.35cm]{room_kitchen_after.jpg} \\
+        \multicolumn{2}{c}{\scriptsize\color{hznuMuted}客厅：修缮前 / 后} &
+        \multicolumn{2}{c}{\scriptsize\color{hznuMuted}厨房：修缮前 / 后} \\
+      \end{tabular}\par\vspace{4pt}
+      \includegraphics[height=.95cm]{cat_daju}\,%
+      \includegraphics[height=.95cm]{cat_huahua}\,%
+      \includegraphics[height=.95cm]{cat_tuanzi}\,%
+      \includegraphics[height=.95cm]{cat_meiqiu}\,%
+      \includegraphics[height=.95cm]{cat_ali}\,%
+      \includegraphics[height=.95cm]{cat_huzi}\hspace{6pt}%
+      \includegraphics[height=.85cm]{wood_3}\,%
+      \includegraphics[height=.85cm]{wood_5}\,%
+      \includegraphics[height=.85cm]{gen_wood_3}\par
+      \vspace{3pt}
+      \swatch{FBF6EC}{米白}\quad\swatch{D9A15B}{蜜木}\quad\swatch{A9703C}{深木}\quad
+      \swatch{E2703A}{陶土橙}\quad\swatch{7FA05A}{叶绿}\quad\swatch{DCE89C}{界面黄绿}
+    \end{column}
+    \begin{column}{.42\textwidth}
+      \begin{block}{希望玩家感受到什么}
+        \footnotesize
+        \begin{itemize}
+          \item \textbf{怀旧}：外婆的老屋、旧照片、旧唱片，画面带水彩纸纹理
+          \item \textbf{温暖}：以低饱和的暖色为主，不用高光和荧光色
+          \item \textbf{放松}：修之前又暗又乱，修好后干净、亮着灯，前后差别很明显
+          \item \textbf{陪伴}：六只猫性格不同，每只有普通、开心、别过头三种表情
+        \end{itemize}
+      \end{block}
+      \begin{block}{怎么保持风格一致}
+        \footnotesize 113 张图都由 AI 生成，每条提示词都带同一段风格描述。
+        先定下「木板」这张图，之后每张都拿它做参考，生成后再抠图、统一描边。
+        界面上的面板和按钮直接用代码画。
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================ 6
+\section{用户体验}
+\begin{frame}{用户体验（一）：爽点和衡量指标}
+  \begin{columns}[T]
+    \begin{column}{.40\textwidth}
+      \begin{block}{玩家的满足感来自哪里}
+        \small
+        \begin{description}[长期 ]
+          \item[短期] 合成时物品会弹一下，带闪光和粒子；交订单时金币飞进来，30–90 秒就有一次
+          \item[中期] 每 3 天修好一间房，能看到修缮前后的对比，猫也会来说话
+          \item[长期] 生成器升级后，同样的体力能做近 3 倍的事；24 天后整栋房子修完
+        \end{description}
+      \end{block}
+      \begin{alertblock}{不舒服的地方也要记录}
+        \small 棋盘满了、体力用完、订单交不了时，
+        都会记一条「操作被拦下」的事件，并写明原因。
+      \end{alertblock}
+    \end{column}
+    \begin{column}{.57\textwidth}
+      \structure{\small 每种体验用什么数据来衡量}\par\vspace{3pt}
+      \scriptsize
+      \renewcommand{\arraystretch}{1.22}
+      \begin{tabularx}{\linewidth}{@{}>{\bfseries}l L >{\raggedright\arraybackslash}p{2.0cm}@{}}
+        \toprule
+        体验 & 指标 & 设计目标 \\
+        \midrule
+        节奏 & 每关玩了多久 & 6–14 分钟 \\
+        体力压力 & 每关用掉多少体力 & 不超过一管 \\
+        顺畅度 & 产出的物品有多少被合成 & 越高越顺 \\
+        挫败感 & 操作被拦下的次数和原因 & 找卡住的地方 \\
+        进度 & 每关的完成率，最远玩到第几天 & 找流失多的关 \\
+        剧情 & 对话被跳过的比例 & 台词是否吸引人 \\
+        经济 & 扩仓库、买生成器的次数 & 花钱是否合理 \\
+        回访 & 每次玩多久、隔多久回来 & 了解游玩习惯 \\
+        \bottomrule
+      \end{tabularx}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================ 7
+\begin{frame}{用户体验（二）：埋点设计}
+  \framesubtitle{记录玩家怎么玩，用来改进设计}
+  \begin{columns}[T]
+    \begin{column}{.50\textwidth}
+      \centering
+      \begin{tikzpicture}[node distance=.55cm]
+        \node[box,minimum width=5cm] (act) {玩家的每一次操作};
+        \node[gold,minimum width=5cm,below=of act] (map) {自动生成一条事件记录};
+        \node[box,minimum width=5cm,below=of map] (file) {保存在手机本地，不上传};
+        \node[box,minimum width=5cm,below=of file] (dbg) {测试时导出，统计分析};
+        \draw[flow] (act) -- (map);
+        \draw[flow] (map) -- (file);
+        \draw[flow] (file) -- (dbg);
+      \end{tikzpicture}
+      \par\vspace{.3cm}
+      \footnotesize\color{hznuMuted}
+      每条记录包含发生了什么、在第几天、什么时间，以及相关的数量。
+    \end{column}
+    \begin{column}{.47\textwidth}
+      \scriptsize
+      \renewcommand{\arraystretch}{1.12}
+      \begin{tabularx}{\linewidth}{@{}l L@{}}
+        \toprule
+        \textbf{记录的事件} & \textbf{同时记下} \\
+        \midrule
+        开始 / 结束游玩 & 这次玩了多久 \\
+        开始 / 完成一天 & 用时、用掉的体力、剩余金币 \\
+        产出物品 & 哪条链、生成器几级、剩多少体力 \\
+        合成物品 & 合成出几级、是不是第一次合出 \\
+        交付订单 & 哪个订单、奖励多少 \\
+        修缮房间 & 哪间房、第几步、花了多少 \\
+        操作被拦下 & 原因，如棋盘满、没体力、金币不足 \\
+        出售 / 撤销出售 & 卖了什么、是否是订单要的 \\
+        仓库、买生成器 & 存取、扩容、购买次数 \\
+        看完对话 & 哪段对话、有没有跳过 \\
+        离开后回来 & 离开多久、恢复了多少体力 \\
+        \bottomrule
+      \end{tabularx}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================ 8
+\section{AI 与花费}
+\begin{frame}{用到的 AI 工具和花费}
+  \begin{columns}[T]
+    \begin{column}{.55\textwidth}
+      \scriptsize
+      \renewcommand{\arraystretch}{1.25}
+      \begin{tabularx}{\linewidth}{@{}l l L r@{}}
+        \toprule
+        \textbf{用途} & \textbf{工具} & \textbf{产出} & \textbf{花费} \\
+        \midrule
+        代码 & Claude Code（Opus 5.5） & 后期的修复、动画、埋点和测试 & \$20 订阅 \\
+        代码 & Codex & 第一个可玩版本和 0.3.0 界面改版 & \$20 订阅 \\
+        美术 & gpt-image-2 & 早期界面布局参考图 & 同上订阅 \\
+        音频 & ChatGPT & 雨声、鸟鸣环境声 & 同上订阅 \\
+        美术 & Gemini & 物品 39 · 生成器 35 · 猫 18 · 房间 16 · 插画 5 & \$5 订阅 \\
+        音乐 & Gemini（Lyria） & 3 首 BGM、2 段章节音乐 & 同上订阅 \\
+        音效 & Kenney / freesound & 41 条免费音效（CC0 授权，不是 AI 生成） & 0 \\
+        \midrule
+        \multicolumn{3}{@{}l}{\textbf{合计}：Claude \$20 + OpenAI \$20 + Gemini \$5} & \textbf{\$45} \\
+        \bottomrule
+      \end{tabularx}
+    \end{column}
+    \begin{column}{.42\textwidth}
+      \begin{block}{Claude Code 的 token 用量}
+        \small
+        \renewcommand{\arraystretch}{1.08}
+        \begin{tabular}{@{}lr@{}}
+          统计区间 & 2026-11-26 – 12-10 \\
+          模型调用 & 936 次 \\
+          输出 token & 66 万 \\
+          缓存写入 & 279 万 \\
+          缓存读取 & 1.69 亿 \\
+        \end{tabular}\par\vspace{3pt}
+        {\scriptsize\color{hznuMuted}如果不用订阅、按用量付费，约需 \$61–69。}
+      \end{block}
+      \begin{exampleblock}{我们注意到}
+        \small 绝大部分 token 花在 AI 反复阅读已有代码和文档上。
+        把任务拆小、说清楚，能明显少用 token。
+      \end{exampleblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================ 9
+\section{版本管理}
+\begin{frame}{版本管理：用 GitHub 管理代码}
+  \begin{columns}[T]
+    \begin{column}{.52\textwidth}
+      \centering
+      \begin{tikzpicture}[node distance=.45cm and .5cm]
+        \node[gold,minimum width=5.6cm] (up) {小组主仓库};
+        \node[box,minimum width=5.6cm,below=.75cm of up] (fork) {成员各自的仓库副本};
+        \node[box,font=\scriptsize,below left=.6cm and -2.6cm of fork,minimum width=2.6cm] (b1) {修 bug 分支};
+        \node[box,font=\scriptsize,below right=.6cm and -2.6cm of fork,minimum width=2.6cm] (b2) {新功能分支};
+        \draw[flow] (fork) -- node[right,lbl]{提交合并请求} (up);
+        \draw[flow] (b1) -- node[left,lbl]{合并} (fork);
+        \draw[flow] (b2) -- (fork);
+        \draw[flow,dashed,color=hznuGold] (up.west) to[bend right=40] node[left,lbl,align=right]{先同步\\最新代码} (fork.west);
+      \end{tikzpicture}
+      \par\vspace{.25cm}
+      \small
+      \begin{tabular}{@{}ccc@{}}
+        {\Large\bfseries\color{hznuNavy}63} & {\Large\bfseries\color{hznuNavy}9} & {\Large\bfseries\color{hznuNavy}2} \\
+        {\scriptsize 次提交} & {\scriptsize 次合并请求} & {\scriptsize 名贡献者} \\
+      \end{tabular}
+      \par{\scriptsize\color{hznuMuted}统计时间：11 月 10 日到 12 月 10 日}
+    \end{column}
+    \begin{column}{.45\textwidth}
+      \small
+      \begin{block}{怎么协作}
+        \footnotesize
+        \begin{itemize}
+          \item 每个任务单独开一个分支，互不影响
+          \item 改完后提交合并请求，再合并进主仓库
+          \item 合并前先同步最新代码，避免互相覆盖
+        \end{itemize}
+      \end{block}
+      \begin{block}{版本记录}
+        \footnotesize
+        \begin{itemize}
+          \item 每次更新都有版本号，从 0.1.0 到现在的 0.3.2
+          \item 每个版本写更新记录：改了什么、怎么测试、前后截图
+          \item 每个版本的安装包都单独保存，可以随时找回
+          \item 安装包和签名文件不放进代码仓库
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================ 10
+\begin{frame}[plain]
+  \begin{center}
+    \vspace{1.2cm}
+    {\usebeamerfont{title}\usebeamercolor[fg]{title}谢谢}
+
+    \vspace{1cm}
+    {\usebeamerfont{subtitle}\usebeamercolor[fg]{subtitle}欢迎提问}
+
+    \vspace{1.6cm}
+    {\color{hznuGold}\rule{3cm}{1.4pt}}
+
+    \vspace{.3cm}
+    \includegraphics[height=2.5cm]{res/hznu_logo.png}
+
+    \vspace{.3cm}
+    {\usebeamerfont{footline}\color{hznuMuted}HANGZHOU NORMAL UNIVERSITY}
+  \end{center}
+\end{frame}
+
+\end{document}
