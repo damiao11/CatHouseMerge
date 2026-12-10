@@ -116,8 +116,10 @@ internal fun BoardScreen(
     var lastInteractionAt by remember { mutableLongStateOf(hintClockMs()) }
     var generatorTaps by remember { mutableStateOf(emptyMap<Long, Long>()) }
     var touching by remember { mutableStateOf(false) }
-    val activeOrders = remember(content, state.day, state.delivered) {
-        content.ordersForDay(state.day).filter { it.id !in state.delivered }
+    val activeOrders = remember(content, state.day, state.delivered, state.board) {
+        content.ordersForDay(state.day)
+            .filter { it.id !in state.delivered }
+            .sortedByDescending { engine.isOrderReady(state, it) }
     }
     val ordersCollapsed = activeOrders.isEmpty() && state.bubble.isEmpty()
     // A newly reopened strip must not inherit a disposed list's scroll/layout state.
@@ -272,10 +274,32 @@ internal fun BoardScreen(
                         }
                         // The hint sits in the vertical middle so it never covers the deliver button or the reward.
                         if (canScrollForward) {
+                            val hasReadyOffscreen by remember(ordersScroll, activeOrders, state.board) {
+                                derivedStateOf {
+                                    val visible = ordersScroll.layoutInfo.visibleItemsInfo
+                                    if (visible.isEmpty()) false
+                                    else {
+                                        val lastVisibleKey = visible.lastOrNull()?.key
+                                        val lastVisibleOrderIdx = activeOrders.indexOfFirst { it.id == lastVisibleKey }
+                                        if (lastVisibleOrderIdx < 0) activeOrders.any { engine.isOrderReady(state, it) }
+                                        else activeOrders.drop(lastVisibleOrderIdx + 1).any { engine.isOrderReady(state, it) }
+                                    }
+                                }
+                            }
                             val hintInteraction = remember { MutableInteractionSource() }
                             GamePanel(Modifier.align(Alignment.CenterEnd).size(28.dp).testTag("orders_scroll_hint")
                                 .clickable(interactionSource = hintInteraction, indication = null) { scope.launch { ordersScroll.animateScrollToItem((ordersScroll.firstVisibleItemIndex + 1).coerceAtMost(lastIndex)) } }, radius = 14.dp, interactionSource = hintInteraction) {
                                 Icon(Icons.Outlined.ChevronRight, "更多订单", Modifier.align(Alignment.Center).size(18.dp), tint = DarkWood)
+                                if (hasReadyOffscreen) {
+                                    Box(
+                                        Modifier.align(Alignment.TopEnd)
+                                            .padding(2.dp)
+                                            .size(8.dp)
+                                            .background(ReadyGreen, CircleShape)
+                                            .border(1.dp, Leaf, CircleShape)
+                                            .testTag("orders_ready_dot"),
+                                    )
+                                }
                             }
                         }
                     }
@@ -432,6 +456,40 @@ internal fun BoardScreen(
                                     },
                                     Modifier.testTag("sell_undo"),
                                 )
+                            }
+                        } else {
+                            val cheapestSellable = remember(state.board, state.day, state.delivered, content) {
+                                BoardAdvice.cheapestSellableIndex(engine, state)
+                            }
+                            val sellCandidate = cheapestSellable?.let { state.board.getOrNull(it) }
+                            if (cheapestSellable != null && sellCandidate != null) {
+                                Row(
+                                    Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        "棋盘快满了 · 可卖出「${pieceName(sellCandidate, content)}」或入仓",
+                                        Modifier.weight(1f).testTag("board_full_tip"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Ink,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    GameSecondaryButton("选中", { selected = cheapestSellable }, Modifier.testTag("board_full_select"))
+                                }
+                            } else if (BoardAdvice.isLowEnergy(state)) {
+                                Box(Modifier.fillMaxSize().padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        if (state.energy <= 0) "体力已用完 · 每 2 分钟恢复 1 点，稍后再来吧"
+                                        else "体力不多了（剩 ${state.energy} 点）· 慢点合成，明天再来也可以",
+                                        Modifier.testTag("low_energy_tip"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Muted,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -869,8 +927,8 @@ private fun MergeBoard(
     val hintClockMs = LocalHintClockMs.current
     val demandedItemIds = remember(demands) { demands.filterValues { !it.satisfied }.keys }
     // Read in the draw phase below, so the frame-clock glow cadence never recomposes the board.
-    val hintState = produceState<BoardHint?>(null, board, demandedItemIds, mainChain, energy, hintsPaused, reducedMotion, content) {
-        val mergePair = MergeHints.find(content, board, demandedItemIds, mainChain)
+    val hintState = produceState<BoardHint?>(null, board, demandedItemIds, mainChain, generatorCap, energy, hintsPaused, reducedMotion, content) {
+        val mergePair = MergeHints.find(content, board, demandedItemIds, mainChain, generatorCap)
         val hasGenerator = board.any { it?.kind == PieceKind.GENERATOR }
         if (mergePair == null && !hasGenerator) { value = null; return@produceState }
         while (true) {

@@ -250,7 +250,7 @@ private fun Modifier.dashedRoundBorder(color: Color, radius: Dp): Modifier = dra
 private val LETTER_UNLOCK_DAYS = listOf(6, 12, 21)
 private val ROOM_ORDER = listOf("porch", "entry", "living", "bedroom", "kitchen", "yard", "attic", "whole")
 
-private fun warehousePrice(capacity: Int): Int = listOf(450, 630, 885, 1235, 1730, 2420).getOrElse(capacity - 6) { 0 }
+private fun warehousePrice(capacity: Int): Int = GameEngine.WAREHOUSE_PRICES.getOrElse(capacity - 6) { 0 }
 
 @Composable
 internal fun AlmanacScreen(content: GameContent, state: GameState, initialTab: String = "cats", onBack: () -> Unit) {
