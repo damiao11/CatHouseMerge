@@ -231,17 +231,18 @@ class UiV1MigrationTest {
 
     @Test fun repairCgFollowsDaysThatHaveArtAndCanBeReopened() {
         val content = content(); val engine = GameEngine(content)
-        // Resolver: a shipped cg_day_N wins, then chapter art, then the finished room; ordinary steps have none yet.
+        // Resolver: a shipped cg_day_N wins, then chapter art, then the finished room; steps 1–2 show a close-up of it.
         assertEquals("scenes/cg_day_2.webp", repairCgFor(content.day(2), setOf("cg_day_2.webp"))?.path)
-        assertNull(repairCgFor(content.day(2), emptySet()))
+        assertEquals("rooms/room_porch_after.webp", repairCgFor(content.day(2), emptySet())?.path)
         assertEquals("scenes/scene_door.webp", repairCgFor(content.day(6), emptySet())?.path)
         assertEquals("rooms/room_porch_after.webp", repairCgFor(content.day(3), emptySet())?.path)
         var state by mutableStateOf(minimal(content, day = 2))
         compose.setContent { CatTheme { Box(Modifier.width(360.dp).height(780.dp)) { BuildScreen(content, state, GameSettings(reducedMotion = true), { state = engine.reduce(state, it).state }, {}) } } }
         compose.onNodeWithTag("build_pay").performClick()
         compose.onNodeWithTag("repair_finished_task").assertExists()
-        compose.onNodeWithTag("repair_cg").assertDoesNotExist()
-        compose.onNodeWithTag("repair_cg_open").assertDoesNotExist()
+        compose.onNodeWithText("栏杆补好了").assertIsDisplayed()
+        compose.onNodeWithTag("repair_cg").performClick()
+        compose.onNodeWithTag("repair_cg_open").assertExists()
         compose.runOnIdle { state = minimal(content, day = 3) }
         compose.onNodeWithTag("repair_cg").assertDoesNotExist()
         compose.onNodeWithTag("build_pay").performClick()
@@ -301,6 +302,28 @@ class UiV1MigrationTest {
             assertTrue("${s.path} should move between frames, changed=$changed", changed > 200)
         }
         compose.mainClock.autoAdvance = true
+    }
+
+    @Test fun everyDayNowEndsOnACgWithStepsOneAndTwoAsCloseUps() {
+        val content = content()
+        val closeUps = content.days.filter { it.build.step < 3 }.map { day ->
+            val cg = repairCgFor(day, emptySet())
+            assertNotNull("day ${day.day} should have a CG", cg)
+            assertEquals("rooms/room_${day.room}_after.webp", cg!!.path)
+            assertTrue("day ${day.day} should be a moving close-up", (cg.ambient?.closeUp ?: 1f) > 1f)
+            cg.headline
+        }
+        assertEquals(16, closeUps.size)
+        assertEquals(16, closeUps.toSet().size)
+        assertTrue((1..24).all { repairCgFor(content.day(it), emptySet()) != null })
+        // In place: finishing day 1 opens its close-up straight away with reduced motion.
+        val engine = GameEngine(content)
+        var state by mutableStateOf(minimal(content, day = 1))
+        compose.setContent { CatTheme { Box(Modifier.width(360.dp).height(780.dp)) { BuildScreen(content, state, GameSettings(reducedMotion = true), { state = engine.reduce(state, it).state }, {}) } } }
+        compose.onNodeWithTag("build_pay").performClick()
+        compose.onNodeWithTag("repair_cg").assertIsDisplayed()
+        compose.onNodeWithText("新地板铺好了").assertIsDisplayed()
+        compose.onNodeWithTag("repair_cg_ambient", useUnmergedTree = true).assertExists()
     }
 
     @Test fun activeBoardVisualUsesUnlockedChainsAndActualOrderRequirements() {

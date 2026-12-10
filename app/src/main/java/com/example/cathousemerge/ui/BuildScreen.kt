@@ -73,7 +73,8 @@ internal data class RepairCg(val path: String, val headline: String, val ambient
 /**
  * Which CG follows today's repair. A dedicated `scenes/cg_day_N.webp` wins as soon as it ships
  * ([sceneFiles] lists `assets/scenes`); otherwise chapter days use their chapter art, a room's last
- * step shows the finished room, and the other days have no CG yet.
+ * step shows the finished room, and its first two steps show a close-up of the part repaired that
+ * day inside the finished art ([RepairCloseUps]).
  */
 internal fun repairCgFor(day: DayDef, sceneFiles: Set<String>): RepairCg? {
     val chapter = chapterScene(day.day)
@@ -81,7 +82,10 @@ internal fun repairCgFor(day: DayDef, sceneFiles: Set<String>): RepairCg? {
         "cg_day_${day.day}.webp" in sceneFiles -> RepairCg("scenes/cg_day_${day.day}.webp", day.build.name, ambient = null)
         chapter != null -> RepairCg("scenes/scene_$chapter.webp", when (chapter) { "door" -> "门能关上了"; "lights" -> "全屋通电了"; "garden" -> "院子开花了"; else -> "招牌挂回门口" })
         day.build.step == 3 -> RepairCg("rooms/room_${day.room}_after.webp", "${roomName(day.room)}修好了")
-        else -> null
+        else -> RepairCloseUps[day.room to day.build.step]?.let { c ->
+            val path = "rooms/room_${day.room}_after.webp"
+            RepairCg(path, c.headline, AmbientSpecs[path]?.copy(focus = c.focus, closeUp = c.zoom, push = .05f))
+        }
     }
 }
 

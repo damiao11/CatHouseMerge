@@ -89,6 +89,8 @@ class GameFlowTest {
         compose.onNodeWithTag("build_pay").performClick()
         compose.runOnIdle { assertTrue(1 in model().ui.value.game!!.builtDays) }
         skipDialogue()
+        // Day 1 now ends on a close-up CG over the repair page; dismiss it before returning.
+        compose.onNodeWithTag("repair_cg").performClick()
         compose.onNodeWithTag("build_pay").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("board").fetchSemanticsNodes().isNotEmpty() }
         // F4: the day's outro no longer interrupts the repair screen; it appears after returning

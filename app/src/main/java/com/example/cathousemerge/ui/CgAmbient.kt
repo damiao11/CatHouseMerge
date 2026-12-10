@@ -51,10 +51,15 @@ internal class Fireflies(val area: Rect, val count: Int)
 /** Wisps of steam rising from [from]. */
 internal class Steam(val from: Offset, val height: Float, val width: Float)
 
-internal class AmbientSpec(
+/**
+ * [closeUp] > 1 frames a detail: the camera starts that much tighter, centred on [focus], and only
+ * eases in a little further; at 1 the whole picture fills the screen and pushes toward [focus].
+ */
+internal data class AmbientSpec(
     val path: String,
     val focus: Offset,
     val push: Float = .07f,
+    val closeUp: Float = 1f,
     val glows: List<Glow> = emptyList(),
     val shafts: List<Shaft> = emptyList(),
     val motes: List<Motes> = emptyList(),
@@ -112,6 +117,26 @@ internal val AmbientSpecs: Map<String, AmbientSpec> = listOf(
         glows = listOf(Glow(Offset(.2f, .12f), .6f, Daylight, .4f)),
         motes = listOf(Motes(Rect(.05f, .3f, .95f, .9f), 30, color = Color(0xFFFFF0B8), speed = .6f)),
         drift = Drift(.2f..1.0f, .05f, .95f, 14, PetalTones + LeafTones.take(2), size = .016f, wind = -.25f, petals = true)),
+    // Room "after" art that is otherwise only seen in close-ups (their full-room day is chapter art).
+    AmbientSpec("rooms/room_entry_after.webp", Offset(.4f, .45f),
+        glows = listOf(Glow(Offset(.3f, .3f), .5f, Daylight, .3f), Glow(Offset(.38f, .48f), .05f, Color(0xFFFFE7A0), .5f, flicker = .4f, core = true)),
+        shafts = listOf(Shaft(Offset(.15f, .1f), Offset(.45f, .9f), .1f, .05f)),
+        motes = listOf(Motes(Rect(.1f, .15f, .8f, .9f), 30))),
+    AmbientSpec("rooms/room_bedroom_after.webp", Offset(.5f, .4f),
+        glows = listOf(Glow(Offset(.37f, .19f), .14f, LampWarm, .5f, flicker = .6f, core = true), Glow(Offset(.5f, .15f), .12f, LampWarm, .5f, flicker = .6f, core = true),
+            Glow(Offset(.66f, .18f), .14f, LampWarm, .5f, flicker = .6f, core = true), Glow(Offset(.28f, .52f), .16f, LampWarm, .45f, flicker = .5f, core = true),
+            Glow(Offset(.5f, .37f), .3f, Daylight, .3f)),
+        motes = listOf(Motes(Rect(.2f, .1f, .8f, .8f), 30, hotspot = Offset(.5f, .17f)))),
+    AmbientSpec("rooms/room_yard_after.webp", Offset(.5f, .5f),
+        glows = listOf(Glow(Offset(.55f, .08f), .6f, Daylight, .4f)),
+        motes = listOf(Motes(Rect(.05f, .3f, .95f, .9f), 26, color = Color(0xFFFFF0B8), speed = .6f)),
+        drift = Drift(.15f..0.95f, .1f, .95f, 10, PetalTones + LeafTones.take(2), size = .016f, wind = -.2f, petals = true)),
+    AmbientSpec("rooms/room_whole_after.webp", Offset(.5f, .45f),
+        glows = listOf(Glow(Offset(.5f, .42f), .24f, LampWarm, .55f, flicker = 1f, core = true), Glow(Offset(.33f, .46f), .12f, LampWarm, .35f, flicker = .3f),
+            Glow(Offset(.77f, .46f), .12f, LampWarm, .35f, flicker = .3f), Glow(Offset(.5f, .1f), .6f, Color(0xFFFFC98A), .25f)),
+        motes = listOf(Motes(Rect(.4f, .33f, .6f, .55f), 12, hotspot = Offset(.5f, .42f), speed = .6f)),
+        drift = Drift(.1f..0.9f, .2f, .95f, 5, LeafTones, size = .014f, wind = -.1f),
+        fireflies = Fireflies(Rect(.04f, .6f, .96f, .95f), 12)),
     // Day 21 · attic: a wide beam from the window full of dust, the wall sconce glowing.
     AmbientSpec("rooms/room_attic_after.webp", Offset(.45f, .55f),
         glows = listOf(Glow(Offset(.5f, .38f), .4f, Daylight, .45f), Glow(Offset(.92f, .34f), .12f, LampWarm, .5f, flicker = 1f, core = true)),
@@ -124,6 +149,32 @@ internal val AmbientSpecs: Map<String, AmbientSpec> = listOf(
         motes = listOf(Motes(Rect(.4f, .35f, .62f, .6f), 14, hotspot = Offset(.51f, .43f), speed = .6f)),
         fireflies = Fireflies(Rect(.04f, .5f, .96f, .95f), 18)),
 ).associateBy { it.path }
+
+/** A day's close-up CG: a detail of the room's finished art with its own headline. */
+internal class RepairCloseUp(val headline: String, val focus: Offset, val zoom: Float)
+
+/**
+ * Close-ups for each room's first two steps, keyed by room and step. Each frames the part repaired
+ * that day inside the room's "after" art (positions normalised to the 1080×1920 source).
+ */
+internal val RepairCloseUps: Map<Pair<String, Int>, RepairCloseUp> = mapOf(
+    ("porch" to 1) to RepairCloseUp("新地板铺好了", Offset(.55f, .82f), 1.7f),
+    ("porch" to 2) to RepairCloseUp("栏杆补好了", Offset(.72f, .58f), 1.8f),
+    ("entry" to 1) to RepairCloseUp("门框扶正了", Offset(.4f, .44f), 1.4f),
+    ("entry" to 2) to RepairCloseUp("门锁装上了", Offset(.38f, .48f), 2f),
+    ("living" to 1) to RepairCloseUp("沙发换新衣了", Offset(.5f, .58f), 1.5f),
+    ("living" to 2) to RepairCloseUp("新窗帘挂好了", Offset(.5f, .32f), 1.6f),
+    ("bedroom" to 1) to RepairCloseUp("吊灯亮了", Offset(.5f, .17f), 1.8f),
+    ("bedroom" to 2) to RepairCloseUp("床铺换新了", Offset(.55f, .62f), 1.6f),
+    ("kitchen" to 1) to RepairCloseUp("灶台能用了", Offset(.2f, .55f), 1.8f),
+    ("kitchen" to 2) to RepairCloseUp("水槽换好了", Offset(.55f, .55f), 1.9f),
+    ("yard" to 1) to RepairCloseUp("花坛砌好了", Offset(.25f, .48f), 1.6f),
+    ("yard" to 2) to RepairCloseUp("长椅修好了", Offset(.88f, .5f), 1.6f),
+    ("attic" to 1) to RepairCloseUp("蛛网清干净了", Offset(.5f, .15f), 1.6f),
+    ("attic" to 2) to RepairCloseUp("窗户亮堂了", Offset(.5f, .38f), 1.7f),
+    ("whole" to 1) to RepairCloseUp("屋顶换新瓦了", Offset(.5f, .33f), 1.6f),
+    ("whole" to 2) to RepairCloseUp("外墙刷好了", Offset(.5f, .48f), 1.4f),
+)
 
 /** Elapsed milliseconds since first composition, driven by the frame clock (virtual in tests). */
 @Composable
@@ -172,12 +223,20 @@ internal fun AmbientCg(spec: AmbientSpec, modifier: Modifier = Modifier, motionE
     Canvas(modifier) {
         val t = clock.value / 1000f
         val img = bitmap ?: return@Canvas
-        // Camera: crop-fill, then a slow push toward the picture's focus.
+        // Camera: crop-fill, then a slow push toward the picture's focus. A close-up starts tight on
+        // the focus (kept inside the picture) and only eases in a little further.
         val push = if (motionEnabled) ease(clamp01(t / 10f)) else .5f
-        val base = max(size.width / img.width, size.height / img.height) * (1f + spec.push * push)
+        val base = max(size.width / img.width, size.height / img.height) * spec.closeUp * (1f + spec.push * push)
         val dw = img.width * base; val dh = img.height * base
-        val ox = (size.width - dw) * lerp(.5f, spec.focus.x, push)
-        val oy = (size.height - dh) * lerp(.5f, spec.focus.y, push)
+        val ox: Float; val oy: Float
+        if (spec.closeUp > 1f) {
+            ox = (size.width / 2f - spec.focus.x * dw).coerceIn(size.width - dw, 0f)
+            // Sit the detail a little above centre so the caption scrim below does not cover it.
+            oy = (size.height * .42f - spec.focus.y * dh).coerceIn(size.height - dh, 0f)
+        } else {
+            ox = (size.width - dw) * lerp(.5f, spec.focus.x, push)
+            oy = (size.height - dh) * lerp(.5f, spec.focus.y, push)
+        }
         fun p(n: Offset) = Offset(ox + n.x * dw, oy + n.y * dh)
         fun p(nx: Float, ny: Float) = Offset(ox + nx * dw, oy + ny * dh)
         drawImage(img, dstOffset = IntOffset(ox.roundToInt(), oy.roundToInt()), dstSize = IntSize(dw.roundToInt(), dh.roundToInt()))
