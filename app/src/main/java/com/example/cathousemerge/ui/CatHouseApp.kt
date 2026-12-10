@@ -222,8 +222,9 @@ fun CatHouseApp(
                     },
                     label = "screen",
                 ) { route ->
-                    // Welcome pads its own bottom actions and summary pads its own card.
-                    val fullBleed = route == "welcome" || route == "summary"
+                    // Welcome pads its own bottom actions, summary pads its own card and build pads its page
+                    // so its post-repair CG can cover the whole window.
+                    val fullBleed = route == "welcome" || route == "summary" || route == "build"
                     Box(Modifier.fillMaxSize().then(if (fullBleed) Modifier else Modifier.safeDrawingPadding())) {
                         when (route) {
                             "welcome" -> WelcomeScreen(state, settings.reducedMotion) { started = true; screen = if (state.completed) "summary" else "board" }

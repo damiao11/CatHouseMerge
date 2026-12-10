@@ -2,6 +2,7 @@ package com.example.cathousemerge.ui
 
 import com.example.cathousemerge.game.Sfx
 import com.example.cathousemerge.audio.LocalGameAudio
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
@@ -208,7 +209,11 @@ internal fun GamePrimaryButton(
         done -> Leaf
         else -> Ink
     }
-    GameButtonSurface(onClick, modifier, enabled, baseColor) { content(textColor) }
+    // Glide between wood / green / disabled so a state change (e.g. repair done) does not snap.
+    val motion = LocalMotionEnabled.current
+    val animatedBase by animateColorAsState(baseColor, if (motion) Motion.glide(Motion.SCENE) else snap(), label = "primaryButtonColor")
+    val animatedText by animateColorAsState(textColor, if (motion) Motion.glide(Motion.SCENE) else snap(), label = "primaryButtonText")
+    GameButtonSurface(onClick, modifier, enabled, animatedBase) { content(animatedText) }
 }
 
 @Composable

@@ -880,7 +880,7 @@ internal fun DrawScope.drawMergeFx(group: MergeFxGroup, nowMs: Long) {
     }
 }
 
-private fun DrawScope.drawFourPointStar(center: Offset, radius: Float, color: androidx.compose.ui.graphics.Color) {
+internal fun DrawScope.drawFourPointStar(center: Offset, radius: Float, color: androidx.compose.ui.graphics.Color) {
     val inner = radius * 0.36f
     val path = Path().apply {
         moveTo(center.x, center.y - radius)

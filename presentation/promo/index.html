@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>猫屋合合 · 宣传片</title>
+<style>
+  :root {
+    --ink: #1d1d1f;
+    --gray: #6e6e73;
+    --orange: #e8892b;
+    --wood: #a8693a;
+    --cream: #fff7e1;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+  body {
+    font-family: "PingFang SC", -apple-system, "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    color: var(--ink);
+  }
+  #stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+  .scene { position: absolute; inset: 0; opacity: 0; display: none; overflow: hidden; }
+  .abs { position: absolute; }
+  .fill { position: absolute; inset: 0; }
+  img { display: block; }
+
+  /* —— 文字 —— */
+  .h-xl { font-size: 92px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.18; }
+  .h-l  { font-size: 78px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }
+  .h-m  { font-size: 60px; font-weight: 600; letter-spacing: -0.005em; line-height: 1.25; }
+  .eyebrow { font-size: 32px; font-weight: 600; color: var(--orange); letter-spacing: 0.08em; margin-bottom: 22px; }
+  .sub { font-size: 34px; font-weight: 400; color: var(--gray); line-height: 1.5; }
+  .white { color: #f5f5f7; }
+  .center-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; }
+
+  /* —— S1 开场 —— */
+  #s1 { background: #000; }
+  #s1 .line { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #f5f5f7; font-size: 96px; font-weight: 600; letter-spacing: 0.02em; }
+
+  /* —— S2 水彩老屋 —— */
+  #s2 { background: #000; }
+  #s2-card { left: 1030px; top: 70px; width: 530px; height: 940px; border-radius: 34px; overflow: hidden; box-shadow: 0 40px 120px rgba(255, 170, 90, 0.18); }
+  #s2-card img { width: 100%; height: 100%; object-fit: cover; transform-origin: 60% 45%; }
+  #s2-text { left: 200px; top: 360px; width: 760px; }
+  #s2-text .h-l { color: #f5f5f7; }
+  #s2-back { margin-top: 44px; font-size: 44px; font-weight: 600; color: #f0a34a; }
+
+  /* —— S3 标题 —— */
+  #s3 { background: #fff; }
+  #s3-logo { left: 50%; top: 290px; width: 980px; margin-left: -490px; }
+  #s3-tag { left: 0; right: 0; top: 760px; text-align: center; font-size: 48px; font-weight: 500; color: var(--ink); letter-spacing: 0.04em; }
+
+  /* —— S4 合成 · 手机 —— */
+  #s4 { background: #f5f5f7; }
+  #s4-text { left: 200px; top: 0; bottom: 0; width: 760px; }
+  .s4-copy { position: absolute; left: 0; top: 380px; width: 760px; }
+  #phone { left: 1130px; top: 70px; width: 440px; height: 940px; border-radius: 70px; background: #1c1c1e; padding: 14px;
+           box-shadow: 0 60px 120px rgba(0,0,0,0.18), 0 0 0 2px #3a3a3c inset; }
+  #screen { position: relative; width: 412px; height: 912px; border-radius: 57px; overflow: hidden; background: #dde89d; }
+  .island { position: absolute; left: 50%; top: 14px; width: 118px; height: 34px; margin-left: -59px; border-radius: 20px; background: #000; z-index: 50; }
+  .hud { position: absolute; top: 66px; height: 66px; border-radius: 20px; background: var(--cream); border: 3px solid var(--wood); box-shadow: 0 4px 0 var(--wood);
+         display: flex; align-items: center; justify-content: center; font-weight: 600; color: #4a3220; }
+  .order { position: absolute; left: 16px; top: 150px; width: 380px; height: 120px; border-radius: 24px; background: var(--cream); border: 3px solid var(--wood); box-shadow: 0 4px 0 var(--wood); }
+  .order .o { position: absolute; inset: 0; }
+  .order .cat { position: absolute; left: 12px; top: 22px; width: 74px; height: 74px; }
+  .order .item { position: absolute; left: 112px; top: 12px; width: 62px; height: 62px; }
+  .order .lbl { position: absolute; left: 96px; top: 78px; width: 96px; text-align: center; font-size: 20px; font-weight: 600; color: #4a3220; }
+  .order .btn { position: absolute; right: 16px; top: 16px; width: 112px; height: 52px; border-radius: 16px; border: 3px solid var(--wood); background: #fff0c8;
+                display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 600; color: #6b4426; }
+  .order .reward { position: absolute; right: 26px; top: 78px; font-size: 22px; font-weight: 600; color: #4a3220; display: flex; align-items: center; gap: 6px; }
+  #board { position: absolute; left: 13px; top: 296px; width: 386px; height: 439px; border-radius: 26px; background: #94c4d2; border: 3px solid var(--wood); }
+  .cell { position: absolute; width: 48px; height: 48px; border-radius: 11px; background: #e6eef0; }
+  .it { position: absolute; width: 48px; height: 48px; padding: 3px; }
+  .it img { width: 100%; height: 100%; object-fit: contain; }
+  .ring { position: absolute; width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; border: 4px solid #fff6c9; opacity: 0; }
+  .spark { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: #ffd65a; opacity: 0; }
+  .touch { position: absolute; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255,255,255,0.55);
+           border: 2px solid rgba(255,255,255,0.9); box-shadow: 0 4px 18px rgba(0,0,0,0.18); opacity: 0; z-index: 40; }
+  .bottombar { position: absolute; top: 760px; height: 112px; border-radius: 24px; background: var(--cream); border: 3px solid var(--wood); box-shadow: 0 4px 0 var(--wood);
+               display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 20px; font-weight: 600; color: #6b4426; }
+  .flyer { position: absolute; width: 48px; height: 48px; z-index: 30; opacity: 0; }
+
+  /* —— S5 合成链 —— */
+  #s5 { background: #fff; }
+  .s5-head { position: absolute; left: 0; right: 0; top: 250px; text-align: center; }
+  .chain { position: absolute; left: 0; right: 0; top: 480px; display: flex; justify-content: center; align-items: flex-start; }
+  .chain .node { width: 220px; text-align: center; }
+  .chain .node img { width: 200px; height: 200px; object-fit: contain; margin: 0 auto; }
+  .chain .node .nm { margin-top: 18px; font-size: 30px; font-weight: 600; color: var(--ink); }
+  .chain .node .lv { margin-top: 4px; font-size: 22px; color: var(--gray); }
+  .chain .chev { width: 44px; padding-top: 74px; text-align: center; font-size: 46px; color: #c7c7cc; font-weight: 300; }
+  .chain7 .node { width: 214px; }
+  .chain7 .node img { width: 176px; height: 176px; }
+
+  /* —— S6 修缮 —— */
+  #s6 { background: #000; }
+  .s6-head { position: absolute; left: 0; right: 0; top: 92px; text-align: center; }
+  .room { position: absolute; top: 262px; width: 420px; height: 747px; border-radius: 30px; overflow: hidden; background: #222; }
+  .room img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .room .wipe { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: #fff; box-shadow: 0 0 24px rgba(255,255,255,0.9); opacity: 0; }
+  .room .knob { position: absolute; top: 50%; left: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: #fff; box-shadow: 0 6px 20px rgba(0,0,0,0.35); }
+  .room .chip { position: absolute; left: 20px; top: 20px; padding: 8px 18px; border-radius: 14px; background: rgba(0,0,0,0.5); color: #fff; font-size: 22px; font-weight: 600; backdrop-filter: blur(8px); }
+  .room .rname { position: absolute; right: 22px; bottom: 20px; color: #fff; font-size: 30px; font-weight: 600; text-shadow: 0 2px 12px rgba(0,0,0,0.6); }
+
+  /* —— S7 猫 —— */
+  #s7 { background: #fbf6ec; }
+  .s7-head { position: absolute; left: 0; right: 0; top: 170px; text-align: center; }
+  .cats { position: absolute; left: 0; right: 0; top: 430px; display: flex; justify-content: center; gap: 34px; }
+  .catc { width: 250px; text-align: center; }
+  .catc .pic { position: relative; width: 236px; height: 236px; margin: 0 auto; }
+  .catc .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .catc .nm { margin-top: 18px; font-size: 34px; font-weight: 600; }
+  .catc .ds { margin-top: 6px; font-size: 22px; color: var(--gray); }
+  #s7-sub { left: 0; right: 0; top: 880px; text-align: center; }
+
+  /* —— S8 数字 —— */
+  #s8 { background: #000; }
+  .stats { position: absolute; left: 0; right: 0; top: 330px; display: flex; justify-content: center; gap: 24px; }
+  .stat { width: 430px; white-space: nowrap; text-align: center; }
+  .stat .big { font-size: 170px; font-weight: 600; line-height: 1; letter-spacing: -0.02em;
+               background: linear-gradient(180deg, #ffd27a 0%, #f08a2c 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .stat .unit { font-size: 46px; font-weight: 600; color: #f5f5f7; margin-left: 6px; }
+  .stat .lb { margin-top: 26px; font-size: 30px; color: #a1a1a6; }
+  #s8-sub { left: 0; right: 0; top: 760px; text-align: center; font-size: 44px; font-weight: 600; color: #f5f5f7; }
+
+  /* —— S9 全屋 —— */
+  #s9 { background: #000; }
+  #s9-bg { position: absolute; inset: -60px; }
+  #s9-bg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(40px) brightness(0.55) saturate(1.1); }
+  #s9-card { left: 50%; top: 50px; width: 551px; height: 980px; margin-left: -275px; border-radius: 34px; overflow: hidden; box-shadow: 0 40px 140px rgba(0,0,0,0.6); }
+  #s9-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform-origin: 50% 40%; }
+  #s9-glow { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 42%, rgba(255,214,140,0.55), rgba(255,214,140,0) 60%); mix-blend-mode: screen; opacity: 0; }
+
+  /* —— S10 结尾 —— */
+  #s10 { background: #fff; }
+  #s10-logo { left: 50%; top: 250px; width: 860px; margin-left: -430px; }
+  #s10-tag { left: 0; right: 0; top: 650px; text-align: center; font-size: 52px; font-weight: 600; letter-spacing: 0.03em; }
+  #s10-meta { left: 0; right: 0; top: 750px; text-align: center; font-size: 30px; color: var(--gray); letter-spacing: 0.04em; }
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <!-- S1 开场：黑底三行 -->
+  <section class="scene" id="s1">
+    <div class="line" id="s1a">一栋旧屋。</div>
+    <div class="line" id="s1b">空了十年。</div>
+    <div class="line" id="s1c">猫，却一直都在。</div>
+  </section>
+
+  <!-- S2 水彩老屋 -->
+  <section class="scene" id="s2">
+    <div class="abs" id="s2-card"><img id="s2-img" src="../../android-assets/scenes/scene_splash.webp"></div>
+    <div class="abs" id="s2-text">
+      <div class="h-l" id="s2-l1">外婆留下一栋旧屋，</div>
+      <div class="h-l" id="s2-l2">和六只不肯走的猫。</div>
+      <div id="s2-back">现在，轮到你回来了。</div>
+    </div>
+  </section>
+
+  <!-- S3 标题 -->
+  <section class="scene" id="s3">
+    <img class="abs" id="s3-logo" src="../../app/src/main/res/drawable-nodpi/ui_cover_title.png">
+    <div class="abs" id="s3-tag">合成一件家具，修好一段时光。</div>
+  </section>
+
+  <!-- S4 合成 · 手机演示 -->
+  <section class="scene" id="s4">
+    <div class="abs" id="s4-text">
+      <div class="s4-copy" id="s4-c1">
+        <div class="eyebrow">合成</div>
+        <div class="h-l">两件一样的，<br>合成更好的一件。</div>
+        <div class="sub" style="margin-top:30px">拖一下，木屑变木片，木片变木板。</div>
+      </div>
+      <div class="s4-copy" id="s4-c2">
+        <div class="eyebrow">订单</div>
+        <div class="h-l">做好了，<br>就交给等它的猫。</div>
+        <div class="sub" style="margin-top:30px">换来金币，去修下一个角落。</div>
+      </div>
+    </div>
+    <div class="abs" id="phone">
+      <div id="screen">
+        <div class="island"></div>
+        <!-- HUD -->
+        <div class="hud" style="left:16px; width:64px; flex-direction:column; background:#f6b23c;">
+          <div style="font-size:15px; line-height:1;">天</div>
+          <div style="font-size:30px; line-height:1.1; background:var(--cream); border-radius:10px; width:46px; text-align:center;">3</div>
+        </div>
+        <div class="hud" style="left:92px; width:150px; gap:10px;">
+          <svg width="30" height="30" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13.5" fill="#e3f0fb" stroke="#4a86c5" stroke-width="2"/><path d="M17 5 L9 17 h6 l-2 8 8-12 h-6z" fill="#2d6fb8"/></svg>
+          <span style="font-size:26px;" id="hud-energy">118</span>
+        </div>
+        <div class="hud" style="left:254px; width:142px; gap:10px;">
+          <svg width="30" height="30" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13.5" fill="#f6b23c" stroke="#c97a1e" stroke-width="2"/><ellipse cx="15" cy="18.5" rx="5" ry="4" fill="#5a3418"/><circle cx="9.5" cy="12.5" r="2.2" fill="#5a3418"/><circle cx="13" cy="9.5" r="2.2" fill="#5a3418"/><circle cx="17" cy="9.5" r="2.2" fill="#5a3418"/><circle cx="20.5" cy="12.5" r="2.2" fill="#5a3418"/></svg>
+          <span style="font-size:26px;" id="hud-coin">120</span>
+        </div>
+        <!-- 订单 -->
+        <div class="order" id="order">
+          <div class="o" id="order-a">
+            <img class="cat" src="../../android-assets/drawable/cat_daju.png">
+            <img class="item" src="../../android-assets/drawable/ic_wood_4.png">
+            <div class="lbl" id="order-a-lbl">木箱 0/1</div>
+            <div class="btn" id="order-a-btn">交付</div>
+            <div class="reward"><svg width="22" height="22" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13.5" fill="#f6b23c" stroke="#c97a1e" stroke-width="2"/><ellipse cx="15" cy="18.5" rx="5" ry="4" fill="#5a3418"/><circle cx="9.5" cy="12.5" r="2.2" fill="#5a3418"/><circle cx="13" cy="9.5" r="2.2" fill="#5a3418"/><circle cx="17" cy="9.5" r="2.2" fill="#5a3418"/><circle cx="20.5" cy="12.5" r="2.2" fill="#5a3418"/></svg>50</div>
+          </div>
+          <div class="o" id="order-b">
+            <img class="cat" src="../../android-assets/drawable/cat_huahua.png">
+            <img class="item" src="../../android-assets/drawable/ic_fabric_3.png">
+            <div class="lbl">抱枕 0/2</div>
+            <div class="btn">交付</div>
+            <div class="reward"><svg width="22" height="22" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13.5" fill="#f6b23c" stroke="#c97a1e" stroke-width="2"/><ellipse cx="15" cy="18.5" rx="5" ry="4" fill="#5a3418"/><circle cx="9.5" cy="12.5" r="2.2" fill="#5a3418"/><circle cx="13" cy="9.5" r="2.2" fill="#5a3418"/><circle cx="17" cy="9.5" r="2.2" fill="#5a3418"/><circle cx="20.5" cy="12.5" r="2.2" fill="#5a3418"/></svg>80</div>
+          </div>
+        </div>
+        <!-- 棋盘 -->
+        <div id="board"></div>
+        <!-- 底栏 -->
+        <div class="bottombar" style="left:16px; width:86px;">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#6b4426" stroke-width="2.2" stroke-linejoin="round"><path d="M3 11 L12 3 L21 11"/><path d="M5.5 9.5 V20 H18.5 V9.5"/><path d="M10 20 V14 H14 V20"/></svg>
+          <div style="margin-top:4px;">修缮</div>
+        </div>
+        <div class="bottombar" style="left:114px; width:184px;"></div>
+        <div class="bottombar" style="left:310px; width:86px;">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#6b4426" stroke-width="2.2" stroke-linejoin="round"><rect x="4" y="4" width="16" height="5" rx="1"/><path d="M5.5 9 V20 H18.5 V9"/><path d="M10 13 H14"/></svg>
+          <div style="margin-top:4px;">仓库</div>
+        </div>
+        <img class="flyer" id="flyer" src="../../android-assets/drawable/ic_wood_4.png">
+        <div class="touch" id="touch"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- S5 合成链 -->
+  <section class="scene" id="s5">
+    <div class="s5-head" id="s5-h1"><div class="h-m">从一捧木屑，到一只衣柜。</div></div>
+    <div class="chain" id="chain-wood"></div>
+    <div class="s5-head" id="s5-h2"><div class="h-m">七条合成链，填满一整栋房子。</div></div>
+    <div class="chain chain7" id="chain-all"></div>
+  </section>
+
+  <!-- S6 修缮前后 -->
+  <section class="scene" id="s6">
+    <div class="s6-head" id="s6-head">
+      <div class="eyebrow">修缮</div>
+      <div class="h-m white">每修好一处，家就回来一点。</div>
+    </div>
+    <div id="rooms"></div>
+  </section>
+
+  <!-- S7 六只猫 -->
+  <section class="scene" id="s7">
+    <div class="s7-head" id="s7-head">
+      <div class="eyebrow">陪伴</div>
+      <div class="h-l">六只猫，各有各的脾气。</div>
+    </div>
+    <div class="cats" id="cats"></div>
+    <div class="abs sub" id="s7-sub">它们会记得，你为这个家做过的每一件事。</div>
+  </section>
+
+  <!-- S8 数字 -->
+  <section class="scene" id="s8">
+    <div class="stats" id="stats"></div>
+    <div class="abs" id="s8-sub">一天修一个角落，四个小时，一个完整的故事。</div>
+  </section>
+
+  <!-- S9 全屋点灯 -->
+  <section class="scene" id="s9">
+    <div id="s9-bg">
+      <img id="s9-bg-before" src="../../android-assets/rooms/room_whole_before.webp">
+      <img id="s9-bg-after" src="../../android-assets/rooms/room_whole_after.webp">
+    </div>
+    <div class="abs" id="s9-card">
+      <img id="s9-before" src="../../android-assets/rooms/room_whole_before.webp">
+      <img id="s9-after" src="../../android-assets/rooms/room_whole_after.webp">
+      <div id="s9-glow"></div>
+    </div>
+  </section>
+
+  <!-- S10 结尾 -->
+  <section class="scene" id="s10">
+    <img class="abs" id="s10-logo" src="../../app/src/main/res/drawable-nodpi/ui_cover_title.png">
+    <div class="abs" id="s10-tag">合成一件家具，修好一段时光。</div>
+    <div class="abs" id="s10-meta">Android · 单机游玩 · 24 天的旧屋故事</div>
+  </section>
+
+</div>
+
+<script>
+/* ============================================================
+   确定性时间轴：seek(t) 把整个画面设到第 t 秒。
+   不依赖 CSS 动画或真实时间，逐帧截图即可得到稳定的成片。
+   ============================================================ */
+const D = '../../android-assets/drawable/';
+const $ = id => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const lerp = (a, b, p) => a + (b - a) * p;
+const easeOut = p => 1 - Math.pow(1 - p, 4);            // 类 Apple 的长尾减速
+const easeInOut = p => p < 0.5 ? 8 * p ** 4 : 1 - Math.pow(-2 * p + 2, 4) / 2;
+const backOut = p => { const c = 1.9; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); };
+
+/* 文字/元素的标准入场与出场：上浮 + 去模糊 + 淡入 */
+function reveal(el, t, tIn, tOut = Infinity, o = {}) {
+  const dIn = o.dIn ?? 0.9, dOut = o.dOut ?? 0.5, dy = o.dy ?? 36, blur = o.blur ?? 10, s0 = o.s0 ?? 1;
+  const pi = easeOut(prog(t, tIn, tIn + dIn));
+  const po = easeInOut(prog(t, tOut, tOut + dOut));
+  const op = pi * (1 - po);
+  const y = (1 - pi) * dy - po * (o.dyOut ?? 18);
+  const b = (1 - pi) * blur + po * (o.blurOut ?? 6);
+  const s = lerp(s0, 1, pi);
+  el.style.opacity = op;
+  el.style.transform = `translateY(${y}px) scale(${s})`;
+  el.style.filter = b > 0.05 ? `blur(${b}px)` : 'none';
+  return op;
+}
+
+/* 场景可见窗口（交叉淡化） */
+const SCENES = [
+  ['s1', 0.0, 5.6, 0.01, 0.01],
+  ['s2', 5.5, 11.2, 0.9, 0.6],
+  ['s3', 10.6, 15.4, 0.6, 0.5],
+  ['s4', 15.0, 25.3, 0.5, 0.5],
+  ['s5', 24.9, 31.4, 0.5, 0.5],
+  ['s6', 31.0, 39.7, 0.6, 0.6],
+  ['s7', 39.3, 45.8, 0.6, 0.6],
+  ['s8', 45.4, 50.3, 0.5, 0.5],
+  ['s9', 49.9, 54.4, 0.7, 0.6],
+  ['s10', 53.9, 58.0, 0.6, 0.01],
+];
+const DURATION = 58.0;
+
+/* ---------------- S4 棋盘 ---------------- */
+const CS = 48, GAP = 5, PAD = 10, COLS = 7, ROWS = 8;
+const cellXY = (r, c) => [PAD + c * (CS + GAP), PAD + r * (CS + GAP)];
+// 棋盘在 #screen 中的偏移（#board left/top + 边框 3）
+const BX = 13 + 3, BY = 296 + 3;
+const board = $('board');
+for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+  const d = document.createElement('div'); d.className = 'cell';
+  const [x, y] = cellXY(r, c); d.style.left = x + 'px'; d.style.top = y + 'px';
+  board.appendChild(d);
+}
+function addItem(id, asset, r, c) {
+  const d = document.createElement('div'); d.className = 'it'; d.id = id;
+  d.innerHTML = `<img src="${D}${asset}.png">`;
+  const [x, y] = cellXY(r, c); d.style.left = x + 'px'; d.style.top = y + 'px';
+  board.appendChild(d); return d;
+}
+// 装饰物（不参与动画）
+[['gen_wood_3', 0, 0], ['ic_ceramic_1', 0, 3], ['ic_fabric_1', 1, 4], ['gen_fabric_2', 0, 6], ['ic_ceramic_2', 2, 5],
+ ['ic_fabric_2', 3, 6], ['ic_metal_1', 5, 6], ['ic_plant_1', 6, 1], ['ic_light_1', 7, 3], ['ic_plant_2', 7, 5], ['ic_metal_2', 1, 1]]
+  .forEach(([a, r, c], i) => addItem('deco' + i, a, r, c));
+
+const TARGET = [4, 3];
+const MERGES = [
+  // [拖动物 id, 资源, 起点, 被合成物 id, 资源, 结果 id, 结果资源, 开始时间]
+  { mover: addItem('m1a', 'ic_wood_1', 4, 1), from: [4, 1], target: addItem('m1b', 'ic_wood_1', 4, 3), result: 'r1', res: 'ic_wood_2', s: 16.5 },
+  { mover: addItem('m2a', 'ic_wood_2', 6, 4), from: [6, 4], target: null, result: 'r2', res: 'ic_wood_3', s: 18.0 },
+  { mover: addItem('m3a', 'ic_wood_3', 2, 1), from: [2, 1], target: null, result: 'r3', res: 'ic_wood_4', s: 19.5 },
+];
+MERGES.forEach((m, i) => {
+  m.resultEl = addItem(m.result, m.res, ...TARGET);
+  m.ring = document.createElement('div'); m.ring.className = 'ring'; board.appendChild(m.ring);
+  m.sparks = [...Array(8)].map(() => { const s = document.createElement('div'); s.className = 'spark'; board.appendChild(s); return s; });
+  if (i > 0) m.target = MERGES[i - 1].resultEl;
+});
+const DRAG = 0.55, POP = 0.4;
+const DELIVER = 21.3;
+
+function centerOf(r, c) { const [x, y] = cellXY(r, c); return [x + CS / 2, y + CS / 2]; }
+
+function seekBoard(t) {
+  const touch = $('touch');
+  let touchOp = 0, tx = 0, ty = 0, tscale = 1;
+  MERGES.forEach((m, i) => {
+    const s = m.s, hit = s + DRAG;
+    const [fx, fy] = cellXY(...m.from), [gx, gy] = cellXY(...TARGET);
+    // 拖动物
+    const pd = easeInOut(prog(t, s, hit));
+    const lift = Math.sin(Math.PI * prog(t, s - 0.12, hit)) * 0.18;
+    m.mover.style.left = lerp(fx, gx, pd) + 'px';
+    m.mover.style.top = lerp(fy, gy, pd) + 'px';
+    m.mover.style.transform = `scale(${1 + lift})`;
+    m.mover.style.zIndex = 20;
+    m.mover.style.opacity = t < hit ? 1 : 0;
+    m.mover.style.filter = t > s - 0.1 && t < hit ? 'drop-shadow(0 8px 8px rgba(0,0,0,0.25))' : 'none';
+    // 被合成物在命中时消失
+    if (i === 0) m.target.style.opacity = t < hit ? 1 : 0;
+    // 结果：弹出
+    const pp = prog(t, hit, hit + POP);
+    const nextHit = i < MERGES.length - 1 ? MERGES[i + 1].s + DRAG : DELIVER + 0.05;
+    const shown = t >= hit && t < nextHit;
+    m.resultEl.style.opacity = shown ? 1 : 0;
+    m.resultEl.style.transform = `scale(${t < hit ? 0 : backOut(pp)})`;
+    m.resultEl.style.zIndex = 10;
+    // 光环与火花
+    const pr = prog(t, hit, hit + 0.6);
+    const [cx, cy] = centerOf(...TARGET);
+    m.ring.style.left = cx + 'px'; m.ring.style.top = cy + 'px';
+    m.ring.style.opacity = pr > 0 && pr < 1 ? (1 - pr) * 0.9 : 0;
+    m.ring.style.transform = `scale(${0.6 + easeOut(pr) * 1.6})`;
+    m.sparks.forEach((sp, k) => {
+      const ang = (k / 8) * Math.PI * 2 + i * 0.4, dist = easeOut(pr) * 46;
+      sp.style.left = cx + Math.cos(ang) * dist + 'px'; sp.style.top = cy + Math.sin(ang) * dist + 'px';
+      sp.style.opacity = pr > 0 && pr < 1 ? 1 - pr : 0;
+      sp.style.transform = `scale(${1 - pr * 0.6})`;
+    });
+    // 触点跟随拖动物
+    const tIn = s - 0.3, tOut = hit + 0.25;
+    if (t >= tIn && t <= tOut) {
+      const a = Math.min(prog(t, tIn, tIn + 0.2), 1 - prog(t, hit + 0.05, tOut));
+      touchOp = Math.max(touchOp, a);
+      tx = BX + lerp(fx, gx, pd) + CS / 2; ty = BY + lerp(fy, gy, pd) + CS / 2;
+      tscale = t < s ? lerp(1.3, 1, prog(t, tIn, s)) : 1;
+    }
+  });
+  // 订单就绪
+  const ready = t >= MERGES[2].s + DRAG;
+  $('order-a-lbl').textContent = ready ? '木箱 1/1' : '木箱 0/1';
+  $('order-a-lbl').style.color = ready ? '#3f8a2a' : '#4a3220';
+  const btn = $('order-a-btn');
+  btn.style.background = ready ? '#f6b23c' : '#fff0c8';
+  const pulse = ready && t < DELIVER ? 1 + 0.04 * Math.sin((t - MERGES[2].s) * 9) : 1;
+  const press = Math.sin(Math.PI * prog(t, DELIVER - 0.08, DELIVER + 0.18));
+  btn.style.transform = `scale(${pulse - press * 0.08})`;
+  // 点击交付的触点
+  const btnX = 16 + 380 - 16 - 56, btnY = 150 + 16 + 26;
+  if (t >= DELIVER - 0.45 && t <= DELIVER + 0.4) {
+    const a = Math.min(prog(t, DELIVER - 0.45, DELIVER - 0.25), 1 - prog(t, DELIVER + 0.15, DELIVER + 0.4));
+    touchOp = a; tx = btnX; ty = btnY; tscale = lerp(1.3, 1, prog(t, DELIVER - 0.45, DELIVER - 0.15)) - press * 0.15;
+  }
+  touch.style.opacity = touchOp;
+  touch.style.left = tx + 'px'; touch.style.top = ty + 'px';
+  touch.style.transform = `scale(${tscale})`;
+  // 物品飞向订单
+  const flyer = $('flyer');
+  const pf = prog(t, DELIVER + 0.05, DELIVER + 0.65);
+  const [sx, sy] = cellXY(...TARGET);
+  const x0 = BX + sx, y0 = BY + sy, x1 = 16 + 112 + 7, y1 = 150 + 12 + 7;
+  const e = easeInOut(pf);
+  flyer.style.left = lerp(x0, x1, e) + 'px';
+  flyer.style.top = lerp(y0, y1, e) - Math.sin(Math.PI * e) * 90 + 'px';
+  flyer.style.opacity = pf > 0 && pf < 1 ? 1 : 0;
+  flyer.style.transform = `scale(${1 + Math.sin(Math.PI * e) * 0.35})`;
+  // 订单卡片：完成后轻弹并换下一张
+  const pc = prog(t, DELIVER + 0.65, DELIVER + 1.0);
+  $('order').style.transform = `scale(${1 + Math.sin(Math.PI * pc) * 0.05})`;
+  const sw = easeInOut(prog(t, DELIVER + 1.1, DELIVER + 1.5));
+  $('order-a').style.opacity = 1 - sw; $('order-a').style.transform = `translateX(${-sw * 60}px)`;
+  $('order-b').style.opacity = sw; $('order-b').style.transform = `translateX(${(1 - sw) * 60}px)`;
+  // 金币与体力
+  const coin = Math.round(120 + 50 * easeOut(prog(t, DELIVER + 0.7, DELIVER + 1.3)));
+  $('hud-coin').textContent = coin;
+  $('hud-energy').textContent = t < 16.0 ? 118 : 117;
+}
+
+/* ---------------- S5 合成链 ---------------- */
+const WOOD = [['ic_wood_1', '木屑'], ['ic_wood_2', '木片'], ['ic_wood_3', '木板'], ['ic_wood_4', '木箱'], ['ic_wood_5', '书架'], ['ic_wood_6', '衣柜']];
+const ALL = [['ic_wood_6', '木工', '衣柜'], ['ic_metal_5', '五金', '铜门环'], ['ic_fabric_6', '布艺', '沙发'], ['ic_light_5', '灯具', '落地灯'],
+             ['ic_ceramic_6', '陶瓷', '餐瓷套'], ['ic_plant_6', '绿植', '满开玫瑰'], ['ic_relic_5', '旧物', '日记']];
+const woodNodes = [], allNodes = [], chevs = [];
+WOOD.forEach(([a, n], i) => {
+  if (i) { const c = document.createElement('div'); c.className = 'chev'; c.textContent = '›'; $('chain-wood').appendChild(c); chevs.push(c); }
+  const d = document.createElement('div'); d.className = 'node';
+  d.innerHTML = `<img src="${D}${a}.png"><div class="nm">${n}</div><div class="lv">${i + 1} 级</div>`;
+  $('chain-wood').appendChild(d); woodNodes.push(d);
+});
+ALL.forEach(([a, c, n]) => {
+  const d = document.createElement('div'); d.className = 'node';
+  d.innerHTML = `<img src="${D}${a}.png"><div class="nm">${c}</div><div class="lv">${n}</div>`;
+  $('chain-all').appendChild(d); allNodes.push(d);
+});
+
+/* ---------------- S6 房间 ---------------- */
+const ROOMS = [['porch', '门廊'], ['living', '客厅'], ['kitchen', '厨房']];
+const roomEls = ROOMS.map(([k, n], i) => {
+  const d = document.createElement('div'); d.className = 'room';
+  d.style.left = (960 - (3 * 420 + 2 * 48) / 2 + i * (420 + 48)) + 'px';
+  d.innerHTML = `<img class="bf" src="../../android-assets/rooms/room_${k}_before.webp">
+    <img class="af" src="../../android-assets/rooms/room_${k}_after.webp">
+    <div class="wipe"><div class="knob"></div></div>
+    <div class="chip">修缮前</div><div class="rname">${n}</div>`;
+  $('rooms').appendChild(d); return d;
+});
+const WIPE0 = 33.0, WIPE_STEP = 1.55, WIPE_DUR = 1.35;
+
+/* ---------------- S7 猫 ---------------- */
+const CATS = [['daju', '大橘', '这条街的管事'], ['huahua', '花花', '胆小，爱干净'], ['tuanzi', '团子', '懒，爱睡'],
+              ['meiqiu', '煤球', '嘴硬，蹭饭'], ['ali', '阿狸', '只在院子里'], ['huzi', '虎子', '安静，很老']];
+const catEls = CATS.map(([k, n, ds]) => {
+  const d = document.createElement('div'); d.className = 'catc';
+  d.innerHTML = `<div class="pic"><img class="n" src="${D}cat_${k}.png"><img class="h" src="${D}cat_${k}_happy.png"></div>
+    <div class="nm">${n}</div><div class="ds">${ds}</div>`;
+  $('cats').appendChild(d); return d;
+});
+
+/* ---------------- S8 数字 ---------------- */
+const STATS = [[24, '天', '四个章节'], [8, '间房', '从门廊到阁楼'], [7, '条合成链', '39 种物件'], [112, '张订单', '每一张都有猫在等']];
+const statEls = STATS.map(([v, u, l]) => {
+  const d = document.createElement('div'); d.className = 'stat';
+  d.innerHTML = `<div><span class="big">0</span><span class="unit">${u}</span></div><div class="lb">${l}</div>`;
+  $('stats').appendChild(d); return d;
+});
+
+/* ============================================================ */
+function seek(t) {
+  // 场景开合
+  for (const [id, a, b, fi, fo] of SCENES) {
+    const el = $(id);
+    const op = Math.min(prog(t, a, a + fi), 1 - prog(t, b - fo, b));
+    const on = t >= a && t < b;
+    el.style.display = on ? 'block' : 'none';
+    el.style.opacity = on ? op : 0;
+  }
+
+  // S1
+  if (t < 5.6) {
+    reveal($('s1a'), t, 0.4, 1.8, { dy: 20, blur: 14 });
+    reveal($('s1b'), t, 2.2, 3.6, { dy: 20, blur: 14 });
+    reveal($('s1c'), t, 4.0, 5.2, { dy: 20, blur: 14, dOut: 0.4 });
+  }
+
+  // S2
+  if (t >= 5.5 && t < 11.2) {
+    reveal($('s2-card'), t, 5.5, Infinity, { dIn: 1.4, dy: 60, blur: 0, s0: 0.96 });
+    $('s2-img').style.transform = `scale(${lerp(1.14, 1.0, easeOut(prog(t, 5.5, 11.2)))})`;
+    reveal($('s2-l1'), t, 6.6);
+    reveal($('s2-l2'), t, 7.3);
+    reveal($('s2-back'), t, 8.6);
+  }
+
+  // S3
+  if (t >= 10.6 && t < 15.4) {
+    reveal($('s3-logo'), t, 11.0, 14.8, { dIn: 1.3, dy: 0, blur: 16, s0: 0.92 });
+    reveal($('s3-tag'), t, 12.3, 14.8, { dy: 24 });
+  }
+
+  // S4
+  if (t >= 15.0 && t < 25.3) {
+    reveal($('phone'), t, 15.0, Infinity, { dIn: 1.1, dy: 120, blur: 0 });
+    reveal($('s4-c1'), t, 15.4, 20.6);
+    reveal($('s4-c2'), t, 21.0, 24.8);
+    seekBoard(t);
+  }
+
+  // S5
+  if (t >= 24.9 && t < 31.4) {
+    reveal($('s5-h1'), t, 25.1, 28.3);
+    woodNodes.forEach((n, i) => {
+      const a = 25.5 + i * 0.32;
+      const p = prog(t, a, a + 0.55);
+      const out = easeInOut(prog(t, 28.3, 28.75));
+      n.style.opacity = clamp(p * 3) * (1 - out);
+      n.style.transform = `translateY(${-out * 30}px) scale(${p === 0 ? 0.5 : lerp(0.5, 1, backOut(p))})`;
+      if (i) { chevs[i - 1].style.opacity = prog(t, a - 0.15, a + 0.2) * (1 - out); }
+    });
+    reveal($('s5-h2'), t, 28.7, 30.9);
+    allNodes.forEach((n, i) => {
+      const a = 29.0 + i * 0.12;
+      const p = prog(t, a, a + 0.55);
+      const out = easeInOut(prog(t, 30.9, 31.4));
+      n.style.opacity = clamp(p * 3) * (1 - out);
+      n.style.transform = `translateY(${lerp(40, 0, easeOut(p))}px) scale(${lerp(0.85, 1, easeOut(p))})`;
+    });
+  }
+
+  // S6
+  if (t >= 31.0 && t < 39.7) {
+    reveal($('s6-head'), t, 31.3);
+    roomEls.forEach((r, i) => {
+      reveal(r, t, 31.7 + i * 0.18, Infinity, { dIn: 1.0, dy: 80, blur: 0 });
+      const a = WIPE0 + i * WIPE_STEP;
+      const p = easeInOut(prog(t, a, a + WIPE_DUR));
+      r.querySelector('.af').style.clipPath = `inset(0 ${100 - p * 100}% 0 0)`;
+      const w = r.querySelector('.wipe');
+      w.style.left = p * 100 + '%';
+      w.style.opacity = Math.min(prog(t, a - 0.25, a), 1 - prog(t, a + WIPE_DUR - 0.05, a + WIPE_DUR + 0.25));
+      const chip = r.querySelector('.chip');
+      chip.textContent = p > 0.5 ? '修缮后' : '修缮前';
+      chip.style.background = p > 0.5 ? 'rgba(232,137,43,0.85)' : 'rgba(0,0,0,0.5)';
+      r.querySelector('.bf').style.transform = r.querySelector('.af').style.transform = `scale(${lerp(1.06, 1, easeOut(prog(t, 31.7, 39.7)))})`;
+    });
+  }
+
+  // S7
+  if (t >= 39.3 && t < 45.8) {
+    reveal($('s7-head'), t, 39.6);
+    catEls.forEach((c, i) => {
+      const a = 40.3 + i * 0.16;
+      const p = prog(t, a, a + 0.6);
+      const hop = 42.4 + i * 0.2;
+      const ph = prog(t, hop, hop + 0.45);
+      const y = lerp(60, 0, easeOut(p)) - Math.sin(Math.PI * ph) * 22;
+      c.style.opacity = clamp(p * 2.5);
+      c.style.transform = `translateY(${y}px)`;
+      const pic = c.querySelector('.pic');
+      pic.style.transform = `scale(${p === 0 ? 0.6 : lerp(0.6, 1, backOut(p))})`;
+      const hp = prog(t, hop + 0.05, hop + 0.2);
+      c.querySelector('.h').style.opacity = hp;
+      c.querySelector('.n').style.opacity = 1 - hp;
+    });
+    reveal($('s7-sub'), t, 43.4);
+  }
+
+  // S8
+  if (t >= 45.4 && t < 50.3) {
+    statEls.forEach((s, i) => {
+      const a = 45.6 + i * 0.22;
+      reveal(s, t, a, Infinity, { dy: 50 });
+      const v = STATS[i][0];
+      s.querySelector('.big').textContent = Math.round(v * easeOut(prog(t, a, a + 1.4)));
+    });
+    reveal($('s8-sub'), t, 47.6);
+  }
+
+  // S9
+  if (t >= 49.9 && t < 54.4) {
+    const pa = easeInOut(prog(t, 51.4, 52.4));
+    $('s9-after').style.opacity = pa; $('s9-bg-after').style.opacity = pa;
+    const z = lerp(1.0, 1.08, easeInOut(prog(t, 49.9, 54.4)));
+    $('s9-before').style.transform = $('s9-after').style.transform = `scale(${z})`;
+    $('s9-glow').style.opacity = Math.sin(Math.PI * prog(t, 51.4, 53.4)) * 0.9;
+    reveal($('s9-card'), t, 49.9, Infinity, { dIn: 1.2, dy: 40, blur: 0, s0: 0.97 });
+  }
+
+  // S10
+  if (t >= 53.9) {
+    reveal($('s10-logo'), t, 54.2, Infinity, { dIn: 1.3, dy: 0, blur: 16, s0: 0.93 });
+    reveal($('s10-tag'), t, 55.1);
+    reveal($('s10-meta'), t, 55.6);
+  }
+}
+
+window.DURATION = DURATION;
+window.seek = seek;
+window.whenReady = Promise.all([...document.images].map(im => im.decode().catch(() => null)))
+  .then(() => document.fonts.ready).then(() => true);
+seek(0);
+
+// 直接在浏览器打开时：实时预览（?t=秒 可定格到某一时刻）
+const q = new URLSearchParams(location.search);
+if (q.has('t')) seek(parseFloat(q.get('t')));
+else if (!q.has('render')) {
+  const t0 = performance.now();
+  (function loop() { const t = (performance.now() - t0) / 1000 % DURATION; seek(t); requestAnimationFrame(loop); })();
+}
+</script>
+</body>
+</html>

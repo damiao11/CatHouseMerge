@@ -3,6 +3,7 @@ package com.example.cathousemerge
 import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
@@ -188,6 +189,141 @@ class UiV1MigrationTest {
         capture("repair-before-comparison")
         compose.onNodeWithTag("repair_compare").performClick()
         compose.runOnIdle { assertNull(action); assertEquals(440, state.coins) }
+    }
+
+    @Test fun sceneLabelTogglesBeforeAfterPreviewWhileRoomUnfinished() {
+        val content = content(); val state = minimal(content, day = 2)
+        var action: GameAction? = null
+        compose.setContent { CatTheme { Box(Modifier.width(360.dp).height(780.dp)) { BuildScreen(content, state, GameSettings(reducedMotion = true), { action = it }, {}) } } }
+        compose.onNodeWithTag("repair_scene_label").assertTextEquals("修缮前")
+        compose.onNodeWithTag("repair_scene_before").assertExists()
+        compose.onNodeWithTag("repair_scene_label").assertHasClickAction().performClick()
+        compose.onNodeWithTag("repair_scene_label").assertTextEquals("修好后")
+        compose.onNodeWithTag("repair_scene_after").assertExists()
+        compose.onNodeWithTag("repair_scene_before").assertDoesNotExist()
+        compose.onNodeWithTag("repair_compare").assertDoesNotExist()
+        compose.onNodeWithTag("repair_scene_label").performClick()
+        compose.onNodeWithTag("repair_scene_label").assertTextEquals("修缮前")
+        compose.onNodeWithTag("repair_scene_before").assertExists()
+        compose.runOnIdle { assertNull(action) }
+    }
+
+    @Test fun repairCompletionPlaysOneShotTransition() {
+        val content = content(); val engine = GameEngine(content)
+        var state by mutableStateOf(minimal(content, day = 2))
+        val cost = content.day(2).build.cost
+        compose.mainClock.autoAdvance = false
+        compose.setContent { CatTheme { Box(Modifier.width(360.dp).height(780.dp)) { BuildScreen(content, state, GameSettings(reducedMotion = false), { state = engine.reduce(state, it).state }, {}) } } }
+        compose.mainClock.advanceTimeByFrame()
+        // Opening an unfinished day shows no flourish.
+        compose.onNodeWithTag("repair_celebration").assertDoesNotExist()
+        compose.onNodeWithTag("build_pay").performClick()
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        compose.onNodeWithTag("repair_celebration").assertExists()
+        compose.onNodeWithTag("repair_finished_task").assertExists()
+        compose.mainClock.advanceTimeBy(REPAIR_CELEBRATION_MS + 300L)
+        compose.onNodeWithTag("repair_celebration").assertDoesNotExist()
+        compose.onNodeWithTag("repair_progress").assertTextEquals("2/3")
+        compose.onNodeWithTag("build_pay").assertTextContains("返回合成", substring = true)
+        compose.mainClock.autoAdvance = true
+        compose.runOnIdle { assertEquals(440 - cost, state.coins); assertTrue(2 in state.builtDays) }
+    }
+
+    @Test fun repairCgFollowsDaysThatHaveArtAndCanBeReopened() {
+        val content = content(); val engine = GameEngine(content)
+        // Resolver: a shipped cg_day_N wins, then chapter art, then the finished room; steps 1–2 show a close-up of it.
+        assertEquals("scenes/cg_day_2.webp", repairCgFor(content.day(2), setOf("cg_day_2.webp"))?.path)
+        assertEquals("rooms/room_porch_after.webp", repairCgFor(content.day(2), emptySet())?.path)
+        assertEquals("scenes/scene_door.webp", repairCgFor(content.day(6), emptySet())?.path)
+        assertEquals("rooms/room_porch_after.webp", repairCgFor(content.day(3), emptySet())?.path)
+        var state by mutableStateOf(minimal(content, day = 2))
+        compose.setContent { CatTheme { Box(Modifier.width(360.dp).height(780.dp)) { BuildScreen(content, state, GameSettings(reducedMotion = true), { state = engine.reduce(state, it).state }, {}) } } }
+        compose.onNodeWithTag("build_pay").performClick()
+        compose.onNodeWithTag("repair_finished_task").assertExists()
+        compose.onNodeWithText("栏杆补好了").assertIsDisplayed()
+        compose.onNodeWithTag("repair_cg").performClick()
+        compose.onNodeWithTag("repair_cg_open").assertExists()
+        compose.runOnIdle { state = minimal(content, day = 3) }
+        compose.onNodeWithTag("repair_cg").assertDoesNotExist()
+        compose.onNodeWithTag("build_pay").performClick()
+        compose.onNodeWithTag("repair_cg").assertIsDisplayed()
+        compose.onNodeWithText("门廊修好了").assertIsDisplayed()
+        compose.onNodeWithTag("repair_cg").performClick()
+        compose.onNodeWithTag("repair_cg").assertDoesNotExist()
+        compose.onNodeWithTag("repair_cg_open").performClick()
+        compose.onNodeWithTag("repair_cg").assertIsDisplayed()
+    }
+
+    @Test fun porchCgPlaysAnimatedAmbientLayer() {
+        val content = content(); val engine = GameEngine(content)
+        assertEquals("rooms/room_porch_after.webp", repairCgFor(content.day(3), emptySet())?.ambient?.path)
+        assertNull(repairCgFor(content.day(3), setOf("cg_day_3.webp"))?.ambient)
+        // Decode the art up front (real IO) so the virtual-clock frames below are not blank.
+        kotlinx.coroutines.runBlocking { preloadScene(context, "rooms/room_porch_after.webp") }
+        var state by mutableStateOf(minimal(content, day = 3))
+        compose.mainClock.autoAdvance = false
+        compose.setContent { CatTheme { Box(Modifier.width(360.dp).height(780.dp)) { BuildScreen(content, state, GameSettings(reducedMotion = false), { state = engine.reduce(state, it).state }, {}) } } }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithTag("build_pay").performClick()
+        compose.mainClock.advanceTimeBy(REPAIR_CELEBRATION_MS + 800L)
+        compose.onNodeWithTag("repair_cg_ambient", useUnmergedTree = true).assertExists()
+        fun frame() = compose.onRoot().captureToImage().asAndroidBitmap()
+        val a = frame()
+        compose.mainClock.advanceTimeBy(700)
+        val b = frame()
+        var changed = 0
+        for (x in 0 until a.width step 6) for (y in 0 until a.height step 6) if (a.getPixel(x, y) != b.getPixel(x, y)) changed++
+        assertTrue("ambient CG should move between frames, changed=$changed", changed > 200)
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test fun everyExistingCgHasAMovingAmbientLayer() {
+        val content = content()
+        val specs = listOf(3, 6, 9, 12, 15, 18, 21, 24).map { day ->
+            val cg = repairCgFor(content.day(day), emptySet())
+            assertNotNull("day $day should have a CG", cg)
+            assertNotNull("day $day CG should be animated", cg!!.ambient)
+            cg.ambient!!
+        }
+        assertEquals(8, specs.map { it.path }.toSet().size)
+        // Decode every picture up front (real IO) so the virtual-clock frames below are not blank.
+        kotlinx.coroutines.runBlocking { specs.forEach { preloadScene(context, it.path) } }
+        var spec by mutableStateOf(specs.first())
+        compose.mainClock.autoAdvance = false
+        compose.setContent { CatTheme { ProvideMotion(reducedMotion = false) { Box(Modifier.width(360.dp).height(780.dp).testTag("ambient_preview")) { AmbientCg(spec, Modifier.fillMaxSize()) } } } }
+        specs.forEach { s ->
+            spec = s
+            compose.mainClock.advanceTimeBy(500)
+            val a = compose.onNodeWithTag("ambient_preview").captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(700)
+            val b = compose.onNodeWithTag("ambient_preview").captureToImage().asAndroidBitmap()
+            var changed = 0
+            for (x in 0 until a.width step 6) for (y in 0 until a.height step 6) if (a.getPixel(x, y) != b.getPixel(x, y)) changed++
+            assertTrue("${s.path} should move between frames, changed=$changed", changed > 200)
+        }
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test fun everyDayNowEndsOnACgWithStepsOneAndTwoAsCloseUps() {
+        val content = content()
+        val closeUps = content.days.filter { it.build.step < 3 }.map { day ->
+            val cg = repairCgFor(day, emptySet())
+            assertNotNull("day ${day.day} should have a CG", cg)
+            assertEquals("rooms/room_${day.room}_after.webp", cg!!.path)
+            assertTrue("day ${day.day} should be a moving close-up", (cg.ambient?.closeUp ?: 1f) > 1f)
+            cg.headline
+        }
+        assertEquals(16, closeUps.size)
+        assertEquals(16, closeUps.toSet().size)
+        assertTrue((1..24).all { repairCgFor(content.day(it), emptySet()) != null })
+        // In place: finishing day 1 opens its close-up straight away with reduced motion.
+        val engine = GameEngine(content)
+        var state by mutableStateOf(minimal(content, day = 1))
+        compose.setContent { CatTheme { Box(Modifier.width(360.dp).height(780.dp)) { BuildScreen(content, state, GameSettings(reducedMotion = true), { state = engine.reduce(state, it).state }, {}) } } }
+        compose.onNodeWithTag("build_pay").performClick()
+        compose.onNodeWithTag("repair_cg").assertIsDisplayed()
+        compose.onNodeWithText("新地板铺好了").assertIsDisplayed()
+        compose.onNodeWithTag("repair_cg_ambient", useUnmergedTree = true).assertExists()
     }
 
     @Test fun activeBoardVisualUsesUnlockedChainsAndActualOrderRequirements() {
